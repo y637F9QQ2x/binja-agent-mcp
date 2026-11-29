@@ -25,6 +25,9 @@ v1.1.0 and compare its files with `binja_agent_mcp/` (with line endings normaliz
   - Every request carries the plugin's per-run token (`X-BN-MCP-Token`) read from the token file, goes only to the
     loopback server of `BN_MCP_URL` (another host stops the bridge) and never through an HTTP proxy (`requests`
     sessions with `trust_env` off).
+  - A transport error keeps upstream's `Request failed: ...` text; when nothing answers (a `requests`
+    ConnectionError) it also names the server URL and how to start the server (the menu, the status-bar button,
+    `BN_MCP_AUTOSTART=1` or the setting `binja_agent_mcp.autostart`).
   - Every tool that works on a binary takes an optional `binary` selector; correct URL encoding; tools run in worker
     threads with per-call deadlines (the `/status` probe included) and a per-server concurrency gate; a
     respond-once guard for client-cancelled calls (it says so on stderr when it cannot be installed); a
@@ -33,15 +36,18 @@ v1.1.0 and compare its files with `binja_agent_mcp/` (with line endings normaliz
     `get_il` and `fetch_disassembly`. `patch_bytes(save_to_file)` defaults to false (upstream: true).
 - `bridge/requirements.txt`: `mcp[cli]>=1.6.0` became `mcp==1.27.2` (without the `cli` extra; the version the
   bridge was tested with, because the respond-once guard patches an mcp internal); `anthropic>=0.49.0` removed (the
-  bridge does not use it); `requests>=2.32.3` unchanged.
+  bridge does not use it); `requests>=2.32.3` unchanged; `pydantic-settings==2.14.2` added (a dependency of mcp;
+  2.15.0 and later print an `IncompleteFieldDefinitionWarning` on every bridge start).
 - `plugin/__init__.py`: the menu commands are global commands (`PluginCommand.register_global`, with zero-argument
   callbacks; `register` on builds without it), so the server starts without an open binary; it starts by itself only
-  with `BN_MCP_AUTOSTART=1` (a value other than 0 or 1 of this switch or of `BN_MCP_AUTO_SETUP` is logged as a
-  warning); the views open in UI tabs are registered from `UIContext.getAvailableBinaryViews` on the UI
-  notifications and every 2 seconds, and released when their file is closed (`OnAfterCloseFile` with its
-  `FileContext`; `OnBeforeCloseFile` returns True); the binary-view event hooks and the 1-second UI monitor were
-  removed; message boxes became log lines; MCP client configuration files are written at load only with
-  `BN_MCP_AUTO_SETUP=1` (upstream wrote them on the first start); the status-bar text has no emoji.
+  with `BN_MCP_AUTOSTART=1` or the Binary Ninja setting `binja_agent_mcp.autostart`, which the plugin registers as a
+  boolean that defaults to false, in the user scope only (a value other than 0 or 1 of `BN_MCP_AUTOSTART` or of
+  `BN_MCP_AUTO_SETUP` is logged as a warning); the views open in UI tabs are registered from
+  `UIContext.getAvailableBinaryViews` on the UI notifications and every 2 seconds, and released when their file is
+  closed (`OnAfterCloseFile` with its `FileContext`; `OnBeforeCloseFile` returns True); the binary-view event hooks
+  and the 1-second UI monitor were removed; message boxes became log lines; MCP client configuration files are
+  written at load only with `BN_MCP_AUTO_SETUP=1` (upstream wrote them on the first start); the status-bar text has
+  no emoji.
 - `plugin/server/http_server.py`: Host allowlist, refusal of browser requests and the per-run token on every request
   (`plugin/core/local_auth.py`); with `BN_MCP_REQUIRE_TOKEN=0` a request without the token may only read; no
   `Access-Control-Allow-Origin` header (upstream sent `*`); the token file is written after the bind and removed on
@@ -81,7 +87,9 @@ v1.1.0 and compare its files with `binja_agent_mcp/` (with line endings normaliz
   documents for its per-server timeout); for Claude Code the `claude mcp add` command is printed instead of editing
   `~/.claude.json`; atomic writes; no configuration
   is written unless the interpreter can import `mcp`, `requests` and `anyio`; `--config` and `--list` are read-only;
-  `--python` and `--copy-python-env`; no change without a flag (upstream installed by default).
+  `--python` and `--copy-python-env`; `--client NAME` limits the clients that are changed; `--claude-code` runs the
+  printed `claude mcp add` / `claude mcp remove` command through Claude Code's own CLI (the script still never writes
+  `~/.claude.json`); `--install` ends with the next steps; no change without a flag (upstream installed by default).
 - `plugin.json` and `README.md`: the identity and notices of this project; `type` is `helper` only (upstream also
   listed `core`, `binaryview` and `architecture`).
 
@@ -115,7 +123,8 @@ v1.1.0 and compare its files with `binja_agent_mcp/` (with line endings normaliz
   bridge, `curl` without the header and web pages are refused. `BN_MCP_REQUIRE_TOKEN=0` lets requests without the
   token read, never change anything.
 - Answers longer than 48,000 characters are cut or refused, with a marker that says how to page.
-- Binary Ninja no longer starts the server by itself and no longer edits MCP client configuration files by itself.
+- Binary Ninja no longer starts the server by itself (opt in with `BN_MCP_AUTOSTART=1` or the setting
+  `binja_agent_mcp.autostart`) and no longer edits MCP client configuration files by itself.
 - No message boxes are shown.
 - `patch_bytes` no longer saves to disk by default; saving needs `save_to_file=true` and `BN_MCP_ALLOW_SAVE=1`.
 - Loads refuse UNC paths, device paths and files on network drives; C text with `#include` is refused.

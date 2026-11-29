@@ -145,6 +145,21 @@ def server_url_from_env(raw=None):
 
 binja_server_url, URL_ERROR = server_url_from_env()
 
+# Appended to a transport error that means nothing answers at BN_MCP_URL (a requests ConnectionError). The server
+# never starts by itself, so the first call of a new setup most likely meets a Binary Ninja whose server is stopped.
+_UNREACHABLE_HINT = ("Binary Ninja's binja-agent-mcp server is not reachable at %s. Start Binary Ninja, then Plugins > "
+                     "MCP Server > Start MCP Server (or click 'MCP: Stopped' in the status bar); BN_MCP_AUTOSTART=1 "
+                     "or the Binary Ninja setting binja_agent_mcp.autostart starts it automatically.")
+
+
+def _request_failed(e) -> str:
+    """'Request failed: <e>' for a transport error. A ConnectionError (refused, reset, connect timeout) also says how
+    to start the server; any other error (a read timeout, the call deadline) is reported as it is."""
+    msg = f"Request failed: {e}"
+    if isinstance(e, requests.exceptions.ConnectionError):
+        msg += " " + _UNREACHABLE_HINT % binja_server_url
+    return msg
+
 
 _SESSIONS = _threading.local()
 
@@ -594,7 +609,7 @@ def safe_get(endpoint: str, params: dict = None, timeout: float | None = DEFAULT
         else:
             return [f"Error {response.status_code}: {response.text.strip()}"]
     except Exception as e:
-        return [f"Request failed: {str(e)}"]
+        return [_request_failed(e)]
 
 
 def get_json(endpoint: str, params: dict = None, timeout: float | None = DEFAULT_TIMEOUT, binary: str = ""):
@@ -602,12 +617,12 @@ def get_json(endpoint: str, params: dict = None, timeout: float | None = DEFAULT
     Perform a GET and return parsed JSON.
     - On 2xx: returns parsed JSON.
     - On 4xx/5xx: attempts to parse JSON body and return it; if not JSON, returns {'error': 'Error <code>: <text>'}.
-    Transport errors return {'error': 'Request failed: ...'}.
+    Transport errors return {'error': 'Request failed: ...'} (with the start hint when nothing answers).
     """
     try:
         return _json_of(_req("GET", endpoint, params=params, timeout=timeout, binary=binary))
     except Exception as e:
-        return {"error": f"Request failed: {str(e)}"}
+        return {"error": _request_failed(e)}
 
 
 def get_text(endpoint: str, params: dict = None, timeout: float | None = DEFAULT_TIMEOUT, binary: str = "") -> str:
@@ -619,7 +634,7 @@ def get_text(endpoint: str, params: dict = None, timeout: float | None = DEFAULT
         else:
             return f"Error {response.status_code}: {response.text.strip()}"
     except Exception as e:
-        return f"Request failed: {str(e)}"
+        return _request_failed(e)
 
 
 def safe_post(endpoint: str, data: dict | str, timeout: float | None = DEFAULT_TIMEOUT, binary: str = "") -> str:
@@ -631,7 +646,7 @@ def safe_post(endpoint: str, data: dict | str, timeout: float | None = DEFAULT_T
         else:
             return f"Error {response.status_code}: {response.text.strip()}"
     except Exception as e:
-        return f"Request failed: {str(e)}"
+        return _request_failed(e)
 
 
 def _post_json_or_get(endpoint: str, params: dict, binary: str = "", timeout: float | None = DEFAULT_TIMEOUT):
@@ -640,7 +655,7 @@ def _post_json_or_get(endpoint: str, params: dict, binary: str = "", timeout: fl
     try:
         response = _req("POST", endpoint, json_body=dict(params), timeout=timeout, binary=binary)
     except Exception as e:
-        return {"error": f"Request failed: {str(e)}"}
+        return {"error": _request_failed(e)}
     if response.status_code in (404, 405):
         return get_json(endpoint, params, timeout=timeout, binary=binary)
     return _json_of(response)
@@ -1749,7 +1764,7 @@ def _x(method: str, endpoint: str, params: dict = None, body: dict = None, binar
                       "error": f"TIMEOUT: no answer within the bridge's per-call limit ({e}); Binary Ninja may still be "
                                f"working on it (holding its view lock): retry later with a narrower request"})
     except Exception as e:
-        return _dump({"ok": False, "error": f"Request failed: {e}", "error_code": "UNREACHABLE"})
+        return _dump({"ok": False, "error": _request_failed(e), "error_code": "UNREACHABLE"})
     try:
         data = response.json()
         parsed = True
@@ -2089,7 +2104,7 @@ def _post_once(endpoint: str, params: dict = None) -> str:
                       "error": f"TIMEOUT: no answer within the bridge's per-call limit ({e}); Binary Ninja may still "
                                f"be working: check list_binaries (never re-send a POST blindly)"})
     except Exception as e:
-        return _dump({"ok": False, "error": f"Request failed: {e}", "error_code": "UNREACHABLE"})
+        return _dump({"ok": False, "error": _request_failed(e), "error_code": "UNREACHABLE"})
     try:
         data = response.json()
     except Exception:

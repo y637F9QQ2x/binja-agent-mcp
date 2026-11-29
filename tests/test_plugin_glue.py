@@ -191,6 +191,16 @@ class PluginGlueTests(unittest.TestCase):
         sys.modules['binaryninjaui'] = _fake_ui_module(self.ctx)
         self.addCleanup(self._restore_ui, saved_ui)
         del self.bn.PluginCommand.REGISTERED[:]
+        # the autostart setting is off whenever the glue loads here (on, the load itself would start the server)
+        self.bn.Settings.VALUES.clear()
+        self.addCleanup(self.bn.Settings.VALUES.clear)
+
+    @staticmethod
+    def _restore_env(name, value):
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
 
     @staticmethod
     def _restore_ui(saved):
@@ -269,6 +279,42 @@ class PluginGlueTests(unittest.TestCase):
                 self.assertIs(fn(), False)
                 self.assertEqual(warned(), n0 + 1, 'one warning for an invalid value')
                 os.environ.pop(name)
+
+    def test_the_autostart_setting_is_registered_off_and_turns_autostart_on(self):
+        """binja_agent_mcp.autostart: registered at load as a boolean that defaults to false and exists in the user
+        scope only (a project or a database cannot turn it on); true turns autostart on, as BN_MCP_AUTOSTART=1 does.
+        The glue is loaded with the setting off, and the switch function is only called (with it on nothing starts
+        here)."""
+        S = self.bn.Settings
+        self.addCleanup(self._restore_env, 'BN_MCP_AUTOSTART', os.environ.pop('BN_MCP_AUTOSTART', None))
+        glue = self.load_glue('bnmcp_glue_setting')
+        self.assertIsNone(glue.plugin.server.server, 'nothing started at load')
+        self.assertIs(glue.SETTINGS_REGISTERED, True)
+        self.assertEqual(glue.AUTOSTART_SETTING, 'binja_agent_mcp.autostart')
+        self.assertEqual(S.GROUPS.get('binja_agent_mcp'), 'binja-agent-mcp')
+        props = S.SCHEMAS['binja_agent_mcp.autostart']
+        self.assertEqual((props['type'], props['default']), ('boolean', False))
+        self.assertEqual(sorted(props['ignore']), ['SettingsProjectScope', 'SettingsResourceScope'])
+        self.assertIn('BN_MCP_AUTOSTART=1', props['description'])
+        self.assertIs(glue._autostart_enabled(), False, 'off by default')
+        self.assertTrue(S().set_bool('binja_agent_mcp.autostart', True))
+        self.assertIs(glue._autostart_enabled(), True, 'the setting alone turns it on')
+        os.environ['BN_MCP_AUTOSTART'] = '0'
+        self.assertIs(glue._autostart_enabled(), True, 'either one turns it on')
+        S().set_bool('binja_agent_mcp.autostart', False)
+        self.assertIs(glue._autostart_enabled(), False)
+        os.environ['BN_MCP_AUTOSTART'] = '1'
+        self.assertIs(glue._autostart_enabled(), True, 'the variable alone turns it on')
+
+    def test_a_build_without_the_settings_api_keeps_the_variable(self):
+        saved = self.bn.Settings
+        del self.bn.Settings
+        self.addCleanup(setattr, self.bn, 'Settings', saved)
+        glue = self.load_glue('bnmcp_glue_nosettings')
+        self.assertIs(glue.SETTINGS_REGISTERED, False)
+        self.assertIsNone(glue.plugin.server.server, 'nothing started at load')
+        self.assertIs(glue._autostart_enabled(), False)
+        self.assertEqual(glue.MENU_KIND, 'global', 'the menu is registered all the same')
 
     def test_builds_without_register_global_fall_back_to_register(self):
         saved = self.bn.PluginCommand.__dict__['register_global']

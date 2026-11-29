@@ -10,7 +10,8 @@
   timeout is written only where the client documents the key, in its documented unit: Cline and Roo Code read
   "timeout" in seconds (Roo Code accepts 1 to 3600), so they get 60. Claude Desktop, Cursor, Windsurf and LM Studio
   get no timeout key. Claude Code's own command (claude mcp add) is printed instead of editing ~/.claude.json,
-  a file Claude Code itself rewrites while it runs.
+  a file Claude Code itself rewrites while it runs; run_claude_cli() runs that command through Claude Code's own
+  CLI, and only when the installer is asked to (--claude-code). select_clients() picks clients by name (--client).
 * install(): read, change and atomically replace each configuration file whose folder exists.
 * bridge_python(): the interpreter of <plugin>/.venv; ensure_bridge_python() creates it when asked, installs
   bridge/requirements.txt (pip output is shown, return codes are checked) and refuses to continue unless the
@@ -20,6 +21,7 @@
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -116,18 +118,71 @@ def generic_entry(command, bridge, env=None) -> dict:
     return server_entry(Client("generic", "", ""), command, bridge, env)
 
 
-def claude_code_command(command, bridge, env=None, platform=None) -> str:
-    """The `claude mcp add` command that adds this server to Claude Code (user scope), quoted for the platform's
-    shell (cmd.exe and PowerShell on Windows, a POSIX shell elsewhere). The --env pairs come first, before
-    --scope: --env takes one or more values, so a server name right after the pairs would be read as one more
-    KEY=value pair."""
+def shell_join(parts, platform=None) -> str:
+    """`parts` as one command line, quoted for the platform's shell (cmd.exe and PowerShell on Windows, a POSIX
+    shell elsewhere)."""
+    if (platform or sys.platform) == "win32":
+        return subprocess.list2cmdline(list(parts))
+    return " ".join(shlex.quote(p) for p in parts)
+
+
+def claude_code_argv(command, bridge, env=None) -> list:
+    """The `claude mcp add` arguments that add this server to Claude Code (user scope). The --env pairs come first,
+    before --scope: --env takes one or more values, so a server name right after the pairs would be read as one
+    more KEY=value pair."""
     parts = ["claude", "mcp", "add"]
     for k, v in sorted((env or {}).items()):
         parts += ["--env", "%s=%s" % (k, v)]
-    parts += ["--scope", "user", "--transport", "stdio", SERVER_KEY, "--", command, bridge]
-    if (platform or sys.platform) == "win32":
-        return subprocess.list2cmdline(parts)
-    return " ".join(shlex.quote(p) for p in parts)
+    return parts + ["--scope", "user", "--transport", "stdio", SERVER_KEY, "--", command, bridge]
+
+
+def claude_code_remove_argv() -> list:
+    return ["claude", "mcp", "remove", "--scope", "user", SERVER_KEY]
+
+
+def claude_code_command(command, bridge, env=None, platform=None) -> str:
+    """claude_code_argv() as one command line, quoted for the platform's shell."""
+    return shell_join(claude_code_argv(command, bridge, env), platform)
+
+
+def find_claude_cli():
+    """The path of Claude Code's `claude` command on PATH, or None."""
+    return shutil.which("claude")
+
+
+# Characters that cmd.exe would reinterpret in the arguments of a batch file (claude.cmd of an npm install).
+_CMD_UNSAFE = frozenset('&|<>^%!"\r\n')
+
+
+def run_claude_cli(exe, argv, timeout=120):
+    """Run Claude Code's own CLI (`exe`, from find_claude_cli) with argv[1:] (argv as claude_code_argv returns it).
+    Claude Code then edits its own configuration; this module never writes ~/.claude.json. A batch file (Windows)
+    is not run when an argument holds a character cmd.exe would reinterpret. -> (exit code, or None when it was
+    not run; its output)."""
+    args = [str(a) for a in argv[1:]]
+    if sys.platform == "win32" and os.path.splitext(exe)[1].lower() in (".cmd", ".bat"):
+        bad = [a for a in args if any(ch in _CMD_UNSAFE for ch in a)]
+        if bad:
+            return None, ("not run: %s is a batch file, and cmd.exe would reinterpret %r; run the command above "
+                          "yourself" % (exe, bad[0]))
+    try:
+        r = subprocess.run([exe] + args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout, stdin=subprocess.DEVNULL, creationflags=_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, "%s could not be run (%s)" % (exe, e)
+    return r.returncode, "\n".join(x for x in ((r.stdout or "").strip(), (r.stderr or "").strip()) if x)
+
+
+def _client_key(name) -> str:
+    return "".join(ch for ch in str(name).lower() if ch.isalnum())
+
+
+def select_clients(targets, names):
+    """The targets whose name matches one of `names` (case, spaces, '-' and '_' ignored: "claude-desktop" is Claude
+    Desktop) -> (selected targets in table order, the names that matched none)."""
+    wanted = {_client_key(n): n for n in names}
+    known = {_client_key(c.name) for c in targets}
+    return [c for c in targets if _client_key(c.name) in wanted], [n for k, n in wanted.items() if k not in known]
 
 
 def read_config(path):
@@ -178,7 +233,7 @@ def install(targets, command, bridge, env=None, uninstall=False):
         path = c.config_path
         if not c.writes_file:
             if uninstall:
-                results.append((c.name, path, "run: claude mcp remove --scope user %s" % SERVER_KEY))
+                results.append((c.name, path, "run: " + shell_join(claude_code_remove_argv())))
             else:
                 results.append((c.name, path, "run: " + claude_code_command(command, bridge, env)))
             continue
@@ -235,7 +290,8 @@ def ensure_bridge_python(root=None, create=True, stream=True, log=print):
     root = root or plugin_root()
     py = bridge_python(root)
     if not os.path.isfile(py) and not create:
-        raise RuntimeError("%s does not exist; create it as described in README.md (Install, step 3)" % py)
+        raise RuntimeError("%s does not exist; run scripts/mcp_client_installer.py --install to create it, or create "
+                           "it as described in README.md (Manual install, step 3)" % py)
     py = create_venv_with_system_python(os.path.join(root, ".venv"), requirements_path(root), stream=stream,
                                         log=log)
     ok, why = modules_importable(py)

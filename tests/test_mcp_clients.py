@@ -13,6 +13,7 @@ it before the installer runs). No virtual environment is created and nothing is 
 import importlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,29 @@ class ClientTableTests(unittest.TestCase):
         cmd = mc.claude_code_command('/usr/bin/python3', '/b/bridge.py', env, platform='linux')
         self.assertEqual(cmd, "claude mcp add --env BN_MCP_TOOLSET=core --env 'PYTHONPATH=/x y' --scope user "
                               "--transport stdio binja_agent_mcp -- /usr/bin/python3 /b/bridge.py")
+        self.assertEqual(mc.claude_code_argv('P', 'B'), ['claude', 'mcp', 'add', '--scope', 'user', '--transport',
+                                                         'stdio', 'binja_agent_mcp', '--', 'P', 'B'])
+        self.assertEqual(mc.claude_code_remove_argv(), ['claude', 'mcp', 'remove', '--scope', 'user',
+                                                        'binja_agent_mcp'])
+
+    def test_clients_are_selected_by_name(self):
+        """--client: case, spaces, '-' and '_' are ignored; a name that matches no client is reported."""
+        mc = _mc()
+        cs = mc.clients(home='H', appdata='A', platform='win32')
+        sel, unknown = mc.select_clients(cs, ['claude-desktop', 'CURSOR', 'roo code', 'Claude_Code'])
+        self.assertEqual([c.name for c in sel], ['Roo Code', 'Claude Desktop', 'Cursor', 'Claude Code'])
+        self.assertEqual(unknown, [])
+        sel, unknown = mc.select_clients(cs, ['lmstudio', 'vscode'])
+        self.assertEqual(([c.name for c in sel], unknown), (['LM Studio'], ['vscode']))
+
+    @unittest.skipUnless(sys.platform == 'win32', 'batch files are a Windows matter')
+    def test_a_batch_file_claude_is_not_run_with_arguments_cmd_would_reinterpret(self):
+        mc = _mc()
+        for arg in ('C:\\R&D\\python.exe', 'C:\\x\\%PATH%\\b.py', 'a"b'):
+            with self.subTest(arg=arg):
+                code, out = mc.run_claude_cli('C:\\no-such-dir\\claude.cmd', ['claude', 'mcp', 'add', '--', arg])
+                self.assertIsNone(code)
+                self.assertIn('not run', out)
 
 
 class InstallTests(unittest.TestCase):
@@ -217,6 +241,109 @@ class InstallerCliTests(unittest.TestCase):
         self.assertEqual(p.returncode, 0)
         self.assertIn('--install', p.stdout)
         self.assertFalse(os.path.exists(self.targets['Cursor'].config_path))
+
+    def test_install_prints_the_next_steps(self):
+        os.makedirs(self.targets['Cursor'].config_dir)
+        p = self.run_installer('--install', '--python', sys.executable)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        steps = p.stdout.split('Next steps:', 1)[1]
+        self.assertIn('1. Claude Code: run the `claude mcp add` command above', steps)
+        self.assertIn('Plugins > MCP Server > Start MCP Server', steps)
+        self.assertIn('Restart your MCP client', steps)
+        client = os.path.join(os.path.dirname(os.path.realpath(H.plugin_dir())), 'bn_mcp_client.py')
+        if os.path.isfile(client):
+            self.assertIn(client, steps)
+            self.assertIn('caps --strict', steps)
+        self.assertIn('list_binaries', steps)
+        p = self.run_installer('--uninstall')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertNotIn('Next steps', p.stdout)
+
+    def test_client_limits_the_clients_that_are_changed(self):
+        for name in ('Cursor', 'Roo Code'):
+            os.makedirs(self.targets[name].config_dir)
+        p = self.run_installer('--install', '--python', sys.executable, '--client', 'cursor')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        with open(self.targets['Cursor'].config_path, encoding='utf-8') as f:
+            self.assertIn('binja_agent_mcp', json.load(f)['mcpServers'])
+        self.assertFalse(os.path.exists(self.targets['Roo Code'].config_path), 'only the named client is changed')
+        self.assertNotIn('claude mcp add', p.stdout, 'Claude Code was not selected')
+        self.assertIn('1. Restart Binary Ninja', p.stdout)
+        p = self.run_installer('--uninstall', '--client', 'Roo Code', '--client', 'Cursor')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(self.targets['Cursor'].config_path, encoding='utf-8') as f:
+            self.assertNotIn('binja_agent_mcp', json.load(f)['mcpServers'])
+        p = self.run_installer('--install', '--python', sys.executable, '--client', 'no such client')
+        self.assertEqual(p.returncode, 2, p.stdout)
+        self.assertIn('Unknown client: no such client', p.stdout)
+        self.assertFalse(os.path.exists(self.targets['Roo Code'].config_path))
+        p = self.run_installer('--config', '--client', 'cursor')
+        self.assertEqual(p.returncode, 2, p.stdout)
+
+    def stub_claude(self, exit_code=0):
+        """A stand-in for Claude Code's `claude` CLI, first on PATH: it records its arguments and exits with
+        exit_code. -> the file with one JSON line of arguments per call."""
+        bindir = os.path.join(self.td.name, 'bin')
+        os.makedirs(bindir)
+        calls = os.path.join(bindir, 'calls.jsonl')
+        stub = os.path.join(bindir, 'claude_stub.py')
+        with open(stub, 'w', encoding='utf-8') as f:
+            f.write('import json, sys\n'
+                    'with open(%r, "a", encoding="utf-8") as f:\n'
+                    '    f.write(json.dumps(sys.argv[1:]) + "\\n")\n'
+                    'print("stub claude " + " ".join(sys.argv[1:3]))\n'
+                    'sys.exit(%d)\n' % (calls, exit_code))
+        if sys.platform == 'win32':
+            with open(os.path.join(bindir, 'claude.cmd'), 'w', encoding='ascii') as f:
+                f.write('@echo off\r\n"%s" -I -B "%s" %%*\r\nexit /b %%ERRORLEVEL%%\r\n' % (sys.executable, stub))
+        else:
+            exe = os.path.join(bindir, 'claude')
+            with open(exe, 'w', encoding='utf-8') as f:
+                f.write('#!/bin/sh\nexec "%s" -I -B "%s" "$@"\n' % (sys.executable, stub))
+            os.chmod(exe, 0o755)
+        self.env['PATH'] = bindir + os.pathsep + self.env.get('PATH', '')
+        found = shutil.which('claude', path=self.env['PATH'])
+        self.assertTrue(found and os.path.dirname(os.path.abspath(found)) == bindir,
+                        'the stub must be the claude the installer finds: %r' % found)
+        return calls
+
+    def read_calls(self, calls):
+        if not os.path.exists(calls):
+            return []
+        with open(calls, encoding='utf-8') as f:
+            return [json.loads(line) for line in f if line.strip()]
+
+    def test_claude_code_runs_the_claude_cli(self):
+        """--claude-code runs the same `claude mcp add` / `claude mcp remove` arguments the installer prints, through
+        the claude command on PATH (a stub here); ~/.claude.json is never written by the installer."""
+        calls = self.stub_claude()
+        p = self.run_installer('--install', '--python', sys.executable, '--client', 'cursor', '--claude-code')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        bridge = os.path.join(os.path.realpath(H.plugin_dir()), 'bridge', 'binja_mcp_bridge.py')
+        self.assertEqual(self.read_calls(calls), [['mcp', 'add', '--scope', 'user', '--transport', 'stdio',
+                                                   'binja_agent_mcp', '--', os.path.abspath(sys.executable), bridge]])
+        self.assertIn('stub claude mcp add', p.stdout)
+        self.assertIn('done (restart Claude Code)', p.stdout)
+        self.assertNotIn('run the `claude mcp add` command above', p.stdout, 'nothing is left to do by hand')
+        self.assertFalse(os.path.exists(self.targets['Claude Code'].config_path))
+        p = self.run_installer('--uninstall', '--client', 'cursor', '--claude-code')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.read_calls(calls)[-1], ['mcp', 'remove', '--scope', 'user', 'binja_agent_mcp'])
+
+    def test_claude_code_reports_a_failed_or_missing_claude_cli(self):
+        calls = self.stub_claude(exit_code=1)
+        p = self.run_installer('--install', '--python', sys.executable, '--client', 'claude code', '--claude-code')
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn('failed (exit code 1)', p.stdout)
+        self.assertIn('claude mcp remove --scope user binja_agent_mcp', p.stdout)
+        self.assertEqual(len(self.read_calls(calls)), 1)
+        empty = os.path.join(self.td.name, 'empty')
+        os.makedirs(empty)
+        self.env['PATH'] = empty                      # no claude at all (uninstall needs no interpreter check)
+        p = self.run_installer('--uninstall', '--claude-code')
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn('the claude command was not found on PATH', p.stdout)
+        self.assertEqual(len(self.read_calls(calls)), 1, 'the stub is no longer on PATH')
 
 
 if __name__ == '__main__':

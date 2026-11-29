@@ -8,7 +8,8 @@
 # This program comes with ABSOLUTELY NO WARRANTY; see the LICENSE file for details.
 """Binary Ninja glue of binja-agent-mcp.
 
-* The server never starts by itself unless BN_MCP_AUTOSTART=1. The menu items "Plugins > MCP Server > Start MCP
+* The server never starts by itself unless BN_MCP_AUTOSTART=1 or the Binary Ninja setting binja_agent_mcp.autostart
+  (registered here: boolean, default false, user scope only) is on. The menu items "Plugins > MCP Server > Start MCP
   Server" / "Stop MCP Server" are registered with PluginCommand.register_global where the API has it (then they
   need no open binary; older builds fall back to PluginCommand.register, which needs one), and the "MCP: Stopped"
   status-bar button starts the server too.
@@ -24,6 +25,7 @@ All main-thread dispatch goes through binaryninja.mainthread.execute_on_main_thr
 binaryninja.execute_on_main_thread); never binaryninjaui.execute_on_main_thread and never a *_and_wait variant here.
 """
 
+import json
 import os
 import threading
 
@@ -54,8 +56,42 @@ def _switch_on(name) -> bool:
     return False
 
 
+SETTINGS_GROUP = "binja_agent_mcp"
+AUTOSTART_SETTING = SETTINGS_GROUP + ".autostart"
+
+
+def _register_settings() -> bool:
+    """Register the Binary Ninja setting binja_agent_mcp.autostart, the Settings-UI form of BN_MCP_AUTOSTART=1.
+    It is off by default and exists in the user scope only: a project or a database (resource scope) cannot turn it
+    on. A build without the Settings API keeps the environment variable only."""
+    try:
+        s = bn.Settings()
+        s.register_group(SETTINGS_GROUP, "binja-agent-mcp")
+        return bool(s.register_setting(AUTOSTART_SETTING, json.dumps({
+            "title": "Start the MCP server when Binary Ninja starts",
+            "type": "boolean",
+            "default": False,
+            "description": "Same as the environment variable BN_MCP_AUTOSTART=1. The server listens on 127.0.0.1:9009 "
+                           "only; by default every request needs the per-run token (with BN_MCP_REQUIRE_TOKEN=0, only "
+                           "state-changing requests do).",
+            "ignore": ["SettingsProjectScope", "SettingsResourceScope"],
+        })))
+    except Exception as e:
+        bn.log_debug(f"MCP setting {AUTOSTART_SETTING} not registered: {e}")
+        return False
+
+
+def _autostart_setting_on() -> bool:
+    try:
+        return bool(bn.Settings().get_bool(AUTOSTART_SETTING))
+    except Exception:
+        return False
+
+
 def _autostart_enabled() -> bool:
-    return _switch_on("BN_MCP_AUTOSTART")
+    """BN_MCP_AUTOSTART=1, or the setting binja_agent_mcp.autostart. Both are off by default."""
+    env_on = _switch_on("BN_MCP_AUTOSTART")     # always evaluated, so an invalid value is still logged
+    return env_on or _autostart_setting_on()
 
 
 def _auto_setup_enabled() -> bool:
@@ -433,6 +469,7 @@ def _register_menu():
     return "view"
 
 
+SETTINGS_REGISTERED = _register_settings()
 MENU_KIND = _register_menu()
 _install_ui()
 bn.log_info("binja-agent-mcp plugin loaded (autostart %s, auto-setup %s)"

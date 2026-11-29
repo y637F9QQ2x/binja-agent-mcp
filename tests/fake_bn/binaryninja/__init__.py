@@ -16,9 +16,12 @@ Module-level test hooks (never part of the real API):
   LOAD_CALLS   every (path, options) load() received
   CORE_VERSION the string core_version() returns
   PluginCommand.REGISTERED  every menu command the plugin registered
+  Settings.GROUPS / Settings.SCHEMAS / Settings.VALUES  the registered groups, the parsed properties of each
+               registered setting and the values set with set_bool (one store per process)
 """
 
 import collections
+import json
 import sys
 import threading
 import types as _types
@@ -44,7 +47,8 @@ __all__ = [
     'HighLevelILOperation',
     'BinaryView', 'Function', 'FileMetadata', 'PossibleValueSet', 'ValueRange', 'Symbol', 'SSAVariable', 'Variable',
     'BasicBlock', 'ILFunction', 'ILNode', 'Architecture', 'Platform', 'StringReference', 'ReferenceSource',
-    'PluginCommand', 'QualifiedName', 'load', 'open_view', 'core_version', 'log_info', 'log_warn', 'log_error',
+    'PluginCommand', 'QualifiedName', 'Settings', 'load', 'open_view', 'core_version', 'log_info', 'log_warn',
+    'log_error',
     'log_debug', 'log_alert', 'execute_on_main_thread', 'execute_on_main_thread_and_wait', 'mainthread',
     'mediumlevelil', 'variable',
 ]
@@ -122,6 +126,44 @@ class PluginCommand(object):
     @classmethod
     def register_global(cls, name, description, action, is_valid=None):
         cls.REGISTERED.append(('register_global', name, description, action))
+
+
+class Settings(object):
+    """binaryninja.Settings (shapes of the methods the plugin calls): register_group, register_setting with the
+    properties as a JSON string, contains, get_bool and set_bool. A key must start with a registered group. Every
+    instance shares one store, like Binary Ninja's default instance; test_plugin_glue removes the class to model a
+    build without it."""
+    GROUPS = {}
+    SCHEMAS = {}
+    VALUES = {}
+
+    def __init__(self, instance_id='default'):
+        self.instance_id = instance_id
+
+    def register_group(self, group, title):
+        Settings.GROUPS[group] = title
+        return True
+
+    def register_setting(self, key, properties):
+        props = json.loads(properties)
+        if '.' not in key or key.split('.', 1)[0] not in Settings.GROUPS or not isinstance(props, dict):
+            return False
+        Settings.SCHEMAS[key] = props
+        return True
+
+    def contains(self, key):
+        return key in Settings.SCHEMAS
+
+    def get_bool(self, key, resource=None, scope=None):
+        if key in Settings.VALUES:
+            return bool(Settings.VALUES[key])
+        return bool(Settings.SCHEMAS.get(key, {}).get('default', False))
+
+    def set_bool(self, key, value, resource=None, scope=None):
+        if key not in Settings.SCHEMAS:
+            return False
+        Settings.VALUES[key] = bool(value)
+        return True
 
 
 # binaryninja.mediumlevelil / binaryninja.variable: the plugin imports SSAVariable, PossibleValueSet and ValueRange

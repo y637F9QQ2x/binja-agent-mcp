@@ -161,7 +161,7 @@ def create_venv_with_system_python(venv_dir: str, requirements_file: str = None,
         # which is not a standalone Python)
         if not created:
             if is_binary_ninja_python(sys.executable):
-                raise RuntimeError("no system Python created %s; create it by hand (README.md, Install, step 3)"
+                raise RuntimeError("no system Python created %s; create it by hand (README.md, Manual install, step 3)"
                                    % venv_dir)
             builder = venv.EnvBuilder(with_pip=True, upgrade=False)
             builder.create(venv_dir)

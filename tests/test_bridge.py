@@ -671,7 +671,45 @@ class BridgeTests(unittest.TestCase):
         self.b.binja_server_url = 'http://127.0.0.1:%d' % H.free_port()
         out = json.loads(self.b.bn_server_info())
         self.assertEqual((out['ok'], out['error_code']), (False, 'UNREACHABLE'))
+        self.assertTrue(out['error'].startswith('Request failed: '), out)
+        self.assertIn('not reachable at %s' % self.b.binja_server_url, out['error'])
+        self.assertIn('Start MCP Server', out['error'])
         self.assertTrue(self.b.decompile_function('main').startswith('File: '))
+
+    def test_a_server_that_does_not_answer_is_reported_with_how_to_start_it(self):
+        """bridge _request_failed: every transport-error path keeps its 'Request failed: ' prefix; a ConnectionError
+        (nothing listens: Binary Ninja closed, or its server not started) adds the server URL and how to start the
+        server, while a timeout is reported without that hint."""
+        url = self.b.binja_server_url
+        saved = self.b._req
+        self.addCleanup(setattr, self.b, '_req', saved)
+        paths = (('safe_get', lambda: self.b.safe_get('functions')[0]),
+                 ('get_json', lambda: self.b.get_json('binaries')['error']),
+                 ('get_text', lambda: self.b.get_text('status')),
+                 ('safe_post', lambda: self.b.safe_post('comment', {'address': '0x1', 'comment': 'c'})),
+                 ('_post_json_or_get', lambda: self.b._post_json_or_get('defineTypes', {'cCode': 'int x;'})['error']),
+                 ('bn_* envelope', lambda: json.loads(self.b.bn_server_info())['error']),
+                 ('bn_load_binary', lambda: json.loads(self.b.bn_load_binary('C:\\x\\a.exe'))['error']),
+                 ('list_binaries', lambda: self.b.list_binaries()[0]))
+        for exc, hinted in ((self.b.requests.exceptions.ConnectionError('[WinError 10061] refused'), True),
+                            (self.b.requests.exceptions.ReadTimeout('read timed out'), False)):
+            def fail(*a, **k):
+                raise exc
+            self.b._req = fail
+            for label, call in paths:
+                with self.subTest(path=label, error=type(exc).__name__):
+                    text = call()
+                    if hinted:
+                        self.assertTrue(text.startswith('Request failed: [WinError 10061] refused'), text)
+                        self.assertIn("binja-agent-mcp server is not reachable at %s." % url, text)
+                        self.assertIn('Plugins > MCP Server > Start MCP Server', text)
+                        self.assertIn('BN_MCP_AUTOSTART=1', text)
+                        self.assertIn('binja_agent_mcp.autostart', text)
+                    elif label in ('bn_* envelope', 'bn_load_binary'):
+                        self.assertTrue(text.startswith('TIMEOUT: '), text)
+                    else:
+                        self.assertEqual(text, 'Request failed: read timed out')
+        self.assertEqual(self.handler.log, [], 'nothing was sent')
 
     def test_a_reply_without_an_echo_marks_the_requested_binary_unconfirmed(self):
         """bridge _file_name: a legacy reply that carries no `_binary` echo (an older plugin) names the requested

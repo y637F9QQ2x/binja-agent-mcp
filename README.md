@@ -26,8 +26,10 @@ It has two parts:
 
 - [What it changes compared with upstream](#what-it-changes-compared-with-upstream)
 - [Requirements](#requirements)
-- [Install](#install)
+- [Quick start](#quick-start)
+- [Manual install (without the installer)](#manual-install-without-the-installer)
 - [Usage](#usage)
+- [Troubleshooting](#troubleshooting)
 - [Configuration](#configuration)
 - [Tool count and context cost](#tool-count-and-context-cost)
 - [Security and trust model](#security-and-trust-model)
@@ -80,30 +82,129 @@ It has two parts:
 - This release was written against the Binary Ninja 6.0 Python API. `plugin.json` keeps upstream's
   `minimumbinaryninjaversion` (build 4000), but builds earlier than 6.0 are untested.
 - Python 3.10 or later for the bridge, with the packages in `binja_agent_mcp/bridge/requirements.txt`
-  (`mcp==1.27.2`, the version the bridge was tested with, and `requests>=2.32.3`). `bn_mcp_client.py` and
-  `tools/smoke_test.py` need only the standard library; `tools/measure_tool_definitions.py` also needs `mcp`.
+  (`mcp==1.27.2`, the version the bridge was tested with, `requests>=2.32.3`, and `pydantic-settings==2.14.2`,
+  because later versions print a warning on every bridge start). `bn_mcp_client.py` and `tools/smoke_test.py` need
+  only the standard library; `tools/measure_tool_definitions.py` also needs `mcp`.
 
-## Install
+## Quick start
+
+Copy the block for your system. It clones the repository, links its `binja_agent_mcp` folder into your Binary Ninja
+user plugin folder (and creates that folder if it does not exist yet), and runs the installer. The installer creates
+the bridge's Python environment (`binja_agent_mcp/.venv`) and adds the server entry to each supported MCP client
+whose configuration folder exists.
+
+```
+# Windows (PowerShell)
+git clone https://github.com/y637F9QQ2x/binja-agent-mcp
+cd binja-agent-mcp
+New-Item -ItemType Directory -Force "$env:APPDATA\Binary Ninja\plugins" | Out-Null
+New-Item -ItemType Junction -Path "$env:APPDATA\Binary Ninja\plugins\binja_agent_mcp" -Target "$PWD\binja_agent_mcp"
+python binja_agent_mcp\scripts\mcp_client_installer.py --install
+```
+
+```
+rem Windows (cmd.exe)
+git clone https://github.com/y637F9QQ2x/binja-agent-mcp
+cd binja-agent-mcp
+mkdir "%APPDATA%\Binary Ninja\plugins" 2>nul
+mklink /J "%APPDATA%\Binary Ninja\plugins\binja_agent_mcp" "%CD%\binja_agent_mcp"
+python binja_agent_mcp\scripts\mcp_client_installer.py --install
+```
+
+```
+# macOS
+git clone https://github.com/y637F9QQ2x/binja-agent-mcp
+cd binja-agent-mcp
+mkdir -p "$HOME/Library/Application Support/Binary Ninja/plugins"
+ln -s "$PWD/binja_agent_mcp" "$HOME/Library/Application Support/Binary Ninja/plugins/binja_agent_mcp"
+python3 binja_agent_mcp/scripts/mcp_client_installer.py --install
+```
+
+```
+# Linux
+git clone https://github.com/y637F9QQ2x/binja-agent-mcp
+cd binja-agent-mcp
+mkdir -p "$HOME/.binaryninja/plugins"
+ln -s "$PWD/binja_agent_mcp" "$HOME/.binaryninja/plugins/binja_agent_mcp"
+python3 binja_agent_mcp/scripts/mcp_client_installer.py --install
+```
+
+On Windows, type `py` instead of `python` if only the Python launcher is on your `PATH`. The installer then prints
+these next steps, with the real paths of your installation:
+
+1. Claude Code: run the `claude mcp add ...` command the installer printed. Or add `--claude-code` to the installer
+   command: it then runs that command through Claude Code's own `claude` CLI.
+2. Restart Binary Ninja, then start the server: menu **Plugins > MCP Server > Start MCP Server**, or the "MCP:
+   Stopped" button in the status bar. To start it every time, see step 5 of
+   [Manual install](#manual-install-without-the-installer).
+3. Restart the MCP client.
+4. Ask the agent to call `list_binaries`. To check the server without an MCP client, run
+   `python bn_mcp_client.py caps --strict` in the repository folder: it exits 0 when the server answered and
+   accepted the token. If something does not work, see [Troubleshooting](#troubleshooting).
+
+Do not install the upstream "Binary Ninja MCP" from the Plugin Manager at the same time: both register the same
+"MCP Server" menu and port 9009.
+
+**The installer** (`binja_agent_mcp/scripts/mcp_client_installer.py`, run from the repository folder):
+
+```
+python binja_agent_mcp/scripts/mcp_client_installer.py --install       # add the entries, then print the next steps
+python binja_agent_mcp/scripts/mcp_client_installer.py --uninstall     # remove them again
+python binja_agent_mcp/scripts/mcp_client_installer.py --config        # print an entry (read-only)
+python binja_agent_mcp/scripts/mcp_client_installer.py --list          # the clients and their files
+python binja_agent_mcp/scripts/mcp_client_installer.py --install --client cursor --client "Claude Desktop"
+python binja_agent_mcp/scripts/mcp_client_installer.py --install --claude-code
+```
+
+- It writes the entry into the configuration of each supported client whose configuration folder exists (Cline, Roo
+  Code, Claude Desktop, Cursor, Windsurf, LM Studio; Claude Desktop not on Linux). `--client NAME` (repeatable, a name
+  from `--list`; case, spaces, `-` and `_` do not matter) limits `--install` and `--uninstall` to the clients you
+  name.
+- For Claude Code it prints the `claude mcp add` command instead of editing `~/.claude.json`, a file Claude Code
+  rewrites while it runs. With `--claude-code` it also runs that command (or `claude mcp remove` with
+  `--uninstall`) through the `claude` command on your `PATH`, so Claude Code edits its own configuration; the
+  installer still never writes `~/.claude.json`.
+- A tool timeout is written only where a client documents one, in its own unit: `"timeout": 60` (seconds) for Cline
+  and Roo Code. The other clients get no `timeout` key.
+- When `binja_agent_mcp/.venv` does not exist yet, `--install` creates it and runs `pip install -r requirements.txt`,
+  which downloads the packages from PyPI and shows pip's output; `--python <interpreter>` uses an interpreter of your
+  choice instead. No configuration file is written unless the interpreter can import `mcp`, `requests` and `anyio`.
+- `PYTHONPATH`, `PYTHONHOME` and the other `PYTHON*` variables of your shell are copied into the entries only with
+  `--copy-python-env`. Without a flag the installer prints its usage and changes nothing.
+
+## Manual install (without the installer)
 
 1. Get the code:
 
    ```
    git clone https://github.com/y637F9QQ2x/binja-agent-mcp
+   cd binja-agent-mcp
    ```
+
+   In the steps below, `<repo>` is this folder.
 
 2. Make the folder `binja_agent_mcp` a Binary Ninja user plugin. The user plugin folders are those listed in the
-   Binary Ninja documentation (https://docs.binary.ninja/guide/plugins.html). A link keeps the plugin in step with
-   the repository; a copy works too.
+   Binary Ninja documentation (https://docs.binary.ninja/guide/plugins.html); in Binary Ninja, the menu
+   **Plugins > Open Plugin Folder** opens yours. A link keeps the plugin in step with the repository; a copy works
+   too. Run these commands in the repository folder; the first command of each creates the plugin folder if it does
+   not exist yet.
 
    ```
+   # Windows (PowerShell)
+   New-Item -ItemType Directory -Force "$env:APPDATA\Binary Ninja\plugins" | Out-Null
+   New-Item -ItemType Junction -Path "$env:APPDATA\Binary Ninja\plugins\binja_agent_mcp" -Target "$PWD\binja_agent_mcp"
+
    rem Windows (cmd.exe)
-   mklink /J "%APPDATA%\Binary Ninja\plugins\binja_agent_mcp" "<repo>\binja_agent_mcp"
+   mkdir "%APPDATA%\Binary Ninja\plugins" 2>nul
+   mklink /J "%APPDATA%\Binary Ninja\plugins\binja_agent_mcp" "%CD%\binja_agent_mcp"
 
    # macOS
-   ln -s "<repo>/binja_agent_mcp" "$HOME/Library/Application Support/Binary Ninja/plugins/binja_agent_mcp"
+   mkdir -p "$HOME/Library/Application Support/Binary Ninja/plugins"
+   ln -s "$PWD/binja_agent_mcp" "$HOME/Library/Application Support/Binary Ninja/plugins/binja_agent_mcp"
 
    # Linux
-   ln -s "<repo>/binja_agent_mcp" "$HOME/.binaryninja/plugins/binja_agent_mcp"
+   mkdir -p "$HOME/.binaryninja/plugins"
+   ln -s "$PWD/binja_agent_mcp" "$HOME/.binaryninja/plugins/binja_agent_mcp"
    ```
 
    Do not install the upstream "Binary Ninja MCP" from the Plugin Manager at the same time: both register the same
@@ -142,34 +243,26 @@ It has two parts:
      }
      ```
 
-   - Or let the installer write such an entry into the configuration of each supported client whose configuration
-     folder exists (Cline, Roo Code, Claude Desktop, Cursor, Windsurf, LM Studio; Claude Desktop not on Linux). For
-     Claude Code it prints the `claude mcp add` command instead of editing `~/.claude.json`, a file Claude Code
-     rewrites while it runs.
-
-     ```
-     python <repo>/binja_agent_mcp/scripts/mcp_client_installer.py --install     # add the entries
-     python <repo>/binja_agent_mcp/scripts/mcp_client_installer.py --uninstall   # remove them again
-     python <repo>/binja_agent_mcp/scripts/mcp_client_installer.py --config      # print an entry (read-only)
-     python <repo>/binja_agent_mcp/scripts/mcp_client_installer.py --list        # the clients and their files
-     ```
-
-     A tool timeout is written only where a client documents one, in its own unit: `"timeout": 60` (seconds) for
-     Cline and Roo Code. The other clients get no `timeout` key. When `binja_agent_mcp/.venv` does not exist yet,
-     `--install` creates it and runs `pip install -r requirements.txt`, which downloads the packages from PyPI and
-     shows pip's output; `--python <interpreter>` uses an interpreter of your choice instead. No configuration file
-     is written unless the interpreter can import `mcp`, `requests` and `anyio`. `PYTHONPATH`, `PYTHONHOME` and the
-     other `PYTHON*` variables of your shell are copied into the entries only with `--copy-python-env`. Without a
-     flag the installer prints its usage and changes nothing.
+   - `python binja_agent_mcp/scripts/mcp_client_installer.py --config` prints such an entry with the real paths
+     (read-only). The installer of [Quick start](#quick-start) writes the entries for you.
 
    Use the bridge from this repository: the upstream bridge does not send the token and is refused (401).
 
 5. Restart Binary Ninja, then start the server: menu **Plugins > MCP Server > Start MCP Server**, or the "MCP:
    Stopped" button in the status bar. The menu item is a global command, so it needs no open binary (on builds
    without `PluginCommand.register_global` it is enabled only while a binary is open). To start the server every
-   time the plugin loads, set `BN_MCP_AUTOSTART=1` in the environment Binary Ninja starts from. On macOS, a Binary
-   Ninja started from the Finder or the Dock does not see the variables of your shell: start it from a terminal, or
-   set the variable with `launchctl setenv BN_MCP_AUTOSTART 1`.
+   time the plugin loads, do one of these (both are off by default):
+
+   - turn on the Binary Ninja setting **Start the MCP server when Binary Ninja starts**
+     (`binja_agent_mcp.autostart`, in Settings under "binja-agent-mcp"; it exists in the user scope only, so a project
+     or a database cannot turn it on);
+   - or set `BN_MCP_AUTOSTART=1` in the environment Binary Ninja starts from. On Windows, `setx BN_MCP_AUTOSTART 1`
+     sets it for the programs you start afterwards (restart Binary Ninja). On macOS, a Binary Ninja started from the
+     Finder or the Dock does not see the variables of your shell: start it from a terminal, or set the variable with
+     `launchctl setenv BN_MCP_AUTOSTART 1` (again after each login).
+
+   Either way the server listens on `127.0.0.1:9009` only; by default every request needs the token (with
+   `BN_MCP_REQUIRE_TOKEN=0`, only requests that change state do).
 
 6. Restart the MCP client. To check the server without an MCP client:
 
@@ -216,10 +309,23 @@ token.
   curl -H "X-BN-MCP-Token: $(cat "${XDG_STATE_HOME:-$HOME/.local/state}/binja-agent-mcp/token")" http://127.0.0.1:9009/status
   ```
 
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| A tool answers `Request failed: ... [WinError 10061] ...` or `Connection refused`, followed by "binja-agent-mcp server is not reachable at http://127.0.0.1:9009" | Binary Ninja is not running, or its server was not started (it never starts by itself unless you turn that on) | Start Binary Ninja, then **Plugins > MCP Server > Start MCP Server** or the "MCP: Stopped" button. To start it every time: the setting `binja_agent_mcp.autostart` or `BN_MCP_AUTOSTART=1` (step 5 of [Manual install](#manual-install-without-the-installer)) |
+| `401` `UNAUTHORIZED` ("missing or wrong X-BN-MCP-Token header") | The client runs the upstream bridge or a bridge from another checkout, or `BN_MCP_TOKEN_FILE` differs between Binary Ninja and the client | Use the bridge of this repository (run the installer again, or check the path in the client's entry). Set `BN_MCP_TOKEN_FILE` to the same path for Binary Ninja and the client, or for neither |
+| The Binary Ninja log says `MCP server could NOT bind/listen on 127.0.0.1:9009` | Port 9009 is in use: a second Binary Ninja whose server is running, the upstream "Binary Ninja MCP" plugin, or another program | Stop the server in the other Binary Ninja or close it, uninstall the upstream plugin, then start the server again. `netstat -ano \| findstr :9009` (Windows) or `lsof -i :9009` (macOS, Linux) shows the process |
+| No **MCP Server** entry in the **Plugins** menu | The plugin was not loaded: the folder is not in the user plugin folder (or the link points to the repository folder instead of `binja_agent_mcp`), the edition has no plugin access (the free edition), or the plugin failed to load | Check **Plugins > Open Plugin Folder**: it must contain `binja_agent_mcp` with `plugin.json` directly inside. The Binary Ninja log shows `binja-agent-mcp plugin loaded` when it loaded, and the error otherwise |
+| The installer prints `Not installed: ... cannot import mcp, requests, anyio` or `Not installed: pip failed ...` | The interpreter is older than Python 3.10, or pip could not download the packages (no network, a proxy) | Install Python 3.10 or later and run the installer again, or pass `--python <a 3.10 or later interpreter>`; fix pip's network access. Nothing was written |
+| Every bridge start prints `IncompleteFieldDefinitionWarning: Field 'lifespan' has an incomplete definition` | An older `binja_agent_mcp/.venv` with `pydantic-settings` 2.15 or later (the warning is harmless) | Install the requirements again: `binja_agent_mcp/.venv/Scripts/python -m pip install -r binja_agent_mcp/bridge/requirements.txt` (`.venv/bin/python` on macOS and Linux) |
+| Tools you expect are missing | The tool set (`BN_MCP_TOOLSET`, default `core`) or `BN_MCP_TOOLS` does not select them; the bridge reads both once, at start | Set them in the client's server entry (see [Tool count and context cost](#tool-count-and-context-cost)) and restart the client |
+
 ## Configuration
 
 Environment variables. The plugin reads its variables when Binary Ninja loads it; the bridge reads its variables
-when the MCP client starts it (set them in the client's server entry, as in [Install](#install)).
+when the MCP client starts it (set them in the client's server entry, as in step 4 of
+[Manual install](#manual-install-without-the-installer)).
 
 | Variable | Read by | Meaning |
 |---|---|---|
@@ -229,7 +335,7 @@ when the MCP client starts it (set them in the client's server entry, as in [Ins
 | `BN_MCP_URL` | bridge, client | Base URL of the plugin's server (default `http://127.0.0.1:9009`); only `http://127.0.0.1:<port>` and `http://localhost:<port>` are accepted. The plugin always listens on port 9009, so another port is useful for tests only |
 | `BN_MCP_TOKEN_FILE` | plugin, bridge, client | Path of the token file (default: see [Security and trust model](#security-and-trust-model)) |
 | `BN_MCP_REQUIRE_TOKEN` | plugin | `1` (default) or `0`: with `0`, requests without the token may read; every request that changes the analysis, the selection or the open binaries still needs it |
-| `BN_MCP_AUTOSTART` | plugin | `1` = start the server when Binary Ninja loads the plugin |
+| `BN_MCP_AUTOSTART` | plugin | `1` = start the server when Binary Ninja loads the plugin (the Binary Ninja setting `binja_agent_mcp.autostart` does the same; either one turns it on) |
 | `BN_MCP_AUTO_SETUP` | plugin | `1` = when the plugin loads, add the server entry to the supported MCP clients, as `--install` does (upstream always did this on first start) |
 | `BN_MCP_ALLOW_SAVE` | plugin | `1` = allow `patch_bytes` with `save_to_file` to write the patched file to disk (see below) |
 | `BN_MCP_ALLOW_NETWORK_PATHS` | plugin | `1` = let loads open UNC paths and files on network drives (refused by default, see below) |
@@ -415,8 +521,9 @@ refusals close paths that such text could use to reach the network:
   `#include_next`, `#import`, `#embed` or `__has_include` is refused (403 `POLICY`); declare the types themselves.
 
 **Other effects on your system.** The plugin writes MCP client configuration files only when you run the installer
-or set `BN_MCP_AUTO_SETUP=1`. The bridge connects only to `BN_MCP_URL`. Nothing in this repository sends data
-anywhere else; the only downloads are the `pip install` runs (step 3 of [Install](#install), the installer, or
+or set `BN_MCP_AUTO_SETUP=1`; the installer runs Claude Code's `claude` command only with `--claude-code`. The bridge
+connects only to `BN_MCP_URL`. Nothing in this repository sends data anywhere else; the only downloads are the
+`pip install` runs (step 3 of [Manual install](#manual-install-without-the-installer), the installer, or
 `BN_MCP_AUTO_SETUP=1` when the plugin's `.venv` is missing). Nothing here needs administrator rights, and nothing
 installs a service or a scheduled task. Request bodies and query strings are not written to the Binary Ninja log:
 one debug-level line per request names the method, the path and the status. An error line can still name what a
@@ -493,6 +600,8 @@ Binary Ninja. With a public sample binary, on a real Binary Ninja build:
 
 Other repositories by the same author:
 
+- [windows-research-suite](https://github.com/y637F9QQ2x/windows-research-suite): this plugin and its sibling tools
+  in one clone (git submodules), with a guide to which tool fits which task.
 - [windbg-hyperv-mcp](https://github.com/y637F9QQ2x/windbg-hyperv-mcp): an MCP server for Windows kernel and
   user-mode debugging of one Hyper-V guest.
 - [hyperv-lpe-lab](https://github.com/y637F9QQ2x/hyperv-lpe-lab): PowerShell scripts for a headless Hyper-V lab,
@@ -501,6 +610,8 @@ Other repositories by the same author:
   research; each prints one JSON document.
 - [winremote-session-ext](https://github.com/y637F9QQ2x/winremote-session-ext): an extension for winremote-mcp that
   reports the Windows logon session the server runs in and restricts how its HTTP endpoint can be exposed.
+- [agent-root-lock](https://github.com/y637F9QQ2x/agent-root-lock): a PowerShell script that adds one NTFS deny entry
+  to a repository root, so that an AI coding agent cannot create files or folders directly in it.
 
 The author's blog: [y637f9qq2x.com](https://y637f9qq2x.com).
 

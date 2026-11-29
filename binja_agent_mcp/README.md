@@ -1,7 +1,7 @@
 # binja_agent_mcp
 
-This folder is the Binary Ninja plugin of binja-agent-mcp. Install it as described in the
-[repository README](../README.md#install).
+This folder is the Binary Ninja plugin of binja-agent-mcp. Install it as described in the repository README:
+[Quick start](../README.md#quick-start), or [Manual install](../README.md#manual-install-without-the-installer).
 
 | Path | What it is |
 |---|---|
