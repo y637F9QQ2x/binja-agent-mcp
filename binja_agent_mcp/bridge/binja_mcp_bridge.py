@@ -1798,60 +1798,75 @@ def bn_function_status(function: str, binary: Binary = "") -> str:
 
 @_tool
 def bn_decompile(function: str, il: str = "hlil", ssa: bool = False, render: str = "ast", line_offset: int = 0,
-                 max_lines: int = 150, max_chars: int = 12000, binary: Binary = "") -> str:
-    """Code of one function: il = hlil | mlil | llil | asm, ssa for the SSA form, render=ast for
-    brace-structured HLIL. Paged by line_offset / max_lines / max_chars; truncated and next_offset say
-    how to continue.
+                 max_lines: int = 150, max_chars: int = 12000, generate: bool = True, binary: Binary = "") -> str:
+    """Code of one function: il = hlil | mlil | llil | asm | pseudo_c, ssa for the SSA form, render=ast
+    for brace-structured HLIL. pseudo_c prints the same HLIL as C, so it is no independent check.
+    Paged by line_offset / max_lines / max_chars; truncated and next_offset say how to continue.
+    generate=false reads only IL that already exists.
     See also: decompile_function, get_il, fetch_disassembly (text forms of the same)."""
     return _x("GET", "x/decompile", {"function": function, "il": il, "ssa": ssa, "render": render,
-                                     "line_offset": line_offset, "max_lines": max_lines, "max_chars": max_chars},
+                                     "line_offset": line_offset, "max_lines": max_lines, "max_chars": max_chars,
+                                     "generate": generate},
               binary=binary)
 
 
 @_tool
 def bn_il_search(function: str = "", il: str = "mlil", operation: str = "", callee: str = "", constant: str = "",
-                 text_regex: str = "", offset: int = 0, limit: int = 100, binary: Binary = "") -> str:
+                 text_regex: str = "", offset: int = 0, limit: int = 100, generate: bool = True,
+                 from_function: str = "", max_functions: int = 2000, binary: Binary = "") -> str:
     """Search IL instructions of one function, or of the whole binary in address order, by operation,
-    callee, constant or a regex over the instruction text. Paged by offset / limit; a whole-binary scan
-    stops after 30 s and names the function to continue from."""
+    callee, constant or a regex over the instruction text. Paged by offset / limit. Read
+    result.coverage first: complete=false means the matches may be incomplete (gaps says why);
+    continue a whole-binary scan with from_function=coverage.resume_from_function. max_functions
+    bounds one call; generate=false searches only IL that already exists."""
     return _x("GET", "x/ilSearch", {"function": function, "il": il, "operation": operation, "callee": callee,
-                                    "constant": constant, "text_regex": text_regex, "offset": offset, "limit": limit},
+                                    "constant": constant, "text_regex": text_regex, "offset": offset, "limit": limit,
+                                    "generate": generate, "from_function": from_function,
+                                    "max_functions": max_functions},
               binary=binary, timeout=X_LONG_TIMEOUT)
 
 
 @_tool
-def bn_ssa_def(function: str, var: str, version: int = -1, at_va: str = "", binary: Binary = "") -> str:
-    """MLIL SSA definition of a variable version (version=-1: the version live at at_va, or all)."""
-    return _x("GET", "x/ssaDef", {"function": function, "var": var, "version": version, "at_va": at_va},
+def bn_ssa_def(function: str, var: str, version: int = -1, at_va: str = "", generate: bool = True,
+               binary: Binary = "") -> str:
+    """MLIL SSA definition of a variable version (version=-1: the version live at at_va, or all).
+    generate=false reads only IL that already exists."""
+    return _x("GET", "x/ssaDef", {"function": function, "var": var, "version": version, "at_va": at_va,
+                                  "generate": generate},
               binary=binary)
 
 
 @_tool
-def bn_ssa_uses(function: str, var: str, version: int = -1, at_va: str = "", binary: Binary = "") -> str:
-    """MLIL SSA uses of a variable version (version=-1: the version live at at_va, or all)."""
-    return _x("GET", "x/ssaUses", {"function": function, "var": var, "version": version, "at_va": at_va},
+def bn_ssa_uses(function: str, var: str, version: int = -1, at_va: str = "", limit: int = 500,
+                generate: bool = True, binary: Binary = "") -> str:
+    """MLIL SSA uses of a variable version (version=-1: the version live at at_va, or all), at most
+    limit use sites. generate=false reads only IL that already exists."""
+    return _x("GET", "x/ssaUses", {"function": function, "var": var, "version": version, "at_va": at_va,
+                                   "limit": limit, "generate": generate},
               binary=binary)
 
 
 @_tool
 def bn_backward_slice(call_site: str, arg_index: int, function: str = "", max_depth: int = 24,
-                      max_nodes: int = 200, binary: Binary = "") -> str:
+                      max_nodes: int = 200, instr_index: int = -1, callee: str = "", binary: Binary = "") -> str:
     """Where argument arg_index of the call at call_site comes from: a backward slice over MLIL SSA
     (phi nodes, one memory hop) with sources classed as param, const, global, call_return, memory
-    or uninitialized, plus its blind spots."""
+    or uninitialized, plus its blind spots. Several MLIL calls at call_site (AMBIGUOUS): pick one
+    with instr_index or callee from the candidates."""
     return _x("GET", "x/backwardSlice", {"call_site": call_site, "arg_index": arg_index, "function": function,
-                                         "max_depth": max_depth, "max_nodes": max_nodes},
+                                         "max_depth": max_depth, "max_nodes": max_nodes, "instr_index": instr_index,
+                                         "callee": callee},
               binary=binary, timeout=X_LONG_TIMEOUT)
 
 
 @_tool
 def bn_possible_values(va: str, function: str = "", operand: str = "", var: str = "", when: str = "before",
-                       options: str = "", binary: Binary = "") -> str:
+                       options: str = "", max_complexity: int = 20000, binary: Binary = "") -> str:
     """Value-set analysis (PossibleValueSet) of an operand or variable at an address, including
-    UndeterminedValue. options: DataFlowQueryOption names. Over-complex functions are refused
-    (REFUSED_COMPLEXITY)."""
+    UndeterminedValue. options: DataFlowQueryOption names. A function with more MLIL SSA edges than
+    max_complexity is refused (REFUSED_COMPLEXITY)."""
     return _x("GET", "x/possibleValues", {"va": va, "function": function, "operand": operand, "var": var,
-                                          "when": when, "options": options},
+                                          "when": when, "options": options, "max_complexity": max_complexity},
               binary=binary, timeout=X_LONG_TIMEOUT)
 
 
@@ -1909,20 +1924,28 @@ def bn_call_paths(src: str, dst: str, max_hops: int = 6, max_paths: int = 20, bi
 
 
 @_tool
-def bn_return_check(call_site: str, function: str = "", binary: Binary = "") -> str:
+def bn_return_check(call_site: str, function: str = "", instr_index: int = -1, callee: str = "",
+                    binary: Binary = "") -> str:
     """How the return value of the call at call_site is checked: compared-to-const,
-    compared-to-nonconst, passed-through, used-unchecked or none, with the checks found."""
-    return _x("GET", "x/returnCheck", {"call_site": call_site, "function": function}, binary=binary)
+    compared-to-nonconst, passed-through, used-unchecked or none, with the checks found. Several MLIL
+    calls at call_site (AMBIGUOUS): pick one with instr_index or callee from the candidates."""
+    return _x("GET", "x/returnCheck", {"call_site": call_site, "function": function, "instr_index": instr_index,
+                                       "callee": callee}, binary=binary)
 
 
 @_tool
 def bn_sinks(preset: str = "", names: str = "", include_builtins: bool = True, offset: int = 0, limit: int = 100,
+             function: str = "", scan_intrinsics: bool | None = None, max_refs_per_symbol: int = 5000,
              binary: Binary = "") -> str:
     """Call sites of selected APIs: a preset (file, registry, security, process, load, object, service,
     memory, alloc, free, impersonation, identity) and/or comma-separated names, plus __builtin_* memory
-    intrinsics. Paged by offset / limit."""
+    intrinsics. Paged by offset / limit. function: only the sites in that function (its MLIL memory
+    intrinsics are then scanned too; scan_intrinsics overrides). max_refs_per_symbol caps the
+    references read per API."""
     return _x("GET", "x/sinks", {"preset": preset, "names": names, "include_builtins": include_builtins,
-                                 "offset": offset, "limit": limit}, binary=binary, timeout=X_LONG_TIMEOUT)
+                                 "offset": offset, "limit": limit, "function": function,
+                                 "scan_intrinsics": scan_intrinsics, "max_refs_per_symbol": max_refs_per_symbol},
+              binary=binary, timeout=X_LONG_TIMEOUT)
 
 
 @_tool
@@ -1960,12 +1983,14 @@ def bn_resolve_entity(ref: str, binary: Binary = "") -> str:
 
 @_tool
 def bn_resolve_dispatch(function: str, call_site: str = "", max_targets: int = 64, options: str = "",
-                        binary: Binary = "") -> str:
+                        instr_index: int = -1, callee: str = "", binary: Binary = "") -> str:
     """Possible targets of indirect calls (those bn_callees lists as unresolved-indirect), from
-    value-set analysis of the call destination. call_site: one site, or empty for all such
-    sites of the function."""
+    value-set analysis of the call destination. call_site: one site (instr_index / callee pick one
+    call there), or empty for all such sites of the function; sites that could not be examined are
+    listed in skipped_sites."""
     return _x("GET", "x/resolveDispatch", {"function": function, "call_site": call_site,
-                                           "max_targets": max_targets, "options": options},
+                                           "max_targets": max_targets, "options": options,
+                                           "instr_index": instr_index, "callee": callee},
               binary=binary, timeout=X_LONG_TIMEOUT)
 
 
@@ -1981,11 +2006,12 @@ def bn_ndr_decode(va: str, count: int = 0, format: str = "oif", param_offset: in
 
 @_tool
 def bn_interproc_slice(call_site: str, arg_index: int, function: str = "", max_hops: int = 2, max_frames: int = 24,
-                       gate: str = "", binary: Binary = "") -> str:
+                       gate: str = "", instr_index: int = -1, callee: str = "", binary: Binary = "") -> str:
     """bn_backward_slice continued into callers across parameters, up to max_hops levels, with the
-    check calls (gate) that dominate each caller's call."""
+    check calls (gate) that dominate each caller's call. instr_index / callee pick the seed call."""
     return _x("GET", "x/interprocSlice", {"call_site": call_site, "arg_index": arg_index, "function": function,
-                                          "max_hops": max_hops, "max_frames": max_frames, "gate": gate},
+                                          "max_hops": max_hops, "max_frames": max_frames, "gate": gate,
+                                          "instr_index": instr_index, "callee": callee},
               binary=binary, timeout=X_LONG_TIMEOUT)
 
 
@@ -2011,9 +2037,10 @@ def bn_debug_info_status(binary: Binary = "") -> str:
 
 
 @_tool
-def bn_uninit_reads(function: str, binary: Binary = "") -> str:
-    """Reads of local variables that may be uninitialized in one function (candidates to verify)."""
-    return _x("GET", "x/uninitReads", {"function": function}, binary=binary)
+def bn_uninit_reads(function: str, limit: int = 500, binary: Binary = "") -> str:
+    """Reads of local variables that may be uninitialized in one function (candidates to verify), at
+    most limit."""
+    return _x("GET", "x/uninitReads", {"function": function, "limit": limit}, binary=binary)
 
 
 @_tool

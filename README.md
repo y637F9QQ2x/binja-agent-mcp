@@ -47,7 +47,8 @@ It has two parts:
 - **Authenticated localhost requests.** The plugin checks the `Host` header, refuses requests from web pages and
   requires a per-run token. Upstream sent `Access-Control-Allow-Origin: *` with every answer and had none of these
   checks. See [Security and trust model](#security-and-trust-model).
-- **33 additional `bn_*` tools**: paged code at every IL level and as assembly, IL search, paged cross-references,
+- **33 additional `bn_*` tools**: paged code at every IL level, as assembly and as Pseudo C, IL search that states
+  its coverage, paged cross-references,
   SSA definitions and uses, backward and interprocedural slices, value sets, branch dependence, CFG, dominators and
   reachability, callers, callees and call paths, return-value checks, call sites of selected APIs and whether a
   check call dominates them, uninitialized reads, stack frames, a context pack for one function
@@ -59,8 +60,8 @@ It has two parts:
   several binaries can be queried without switching the global selection. Every scoped answer says which binary
   answered (`_binary`).
 - **Structured errors**: 400 `BAD_ARGUMENT`, 401 `UNAUTHORIZED`, 403 `POLICY`, 404 `NOT_FOUND` (with `available`),
-  409 `AMBIGUOUS` (with `candidates`), 410 `GONE`, 413 `REFUSED_SIZE`, 422 `NO_IL` / `REFUSED_COMPLEXITY`, 501, 503
-  `BUSY`.
+  409 `AMBIGUOUS` (with `candidates`), 410 `GONE`, 413 `REFUSED_SIZE`, 422 `NO_IL` / `NO_FUNCTIONS_SCANNED` /
+  `REFUSED_COMPLEXITY`, 501, 503 `BUSY`.
 - **A concurrent HTTP server** (one thread per connection). By default one global lock serializes the Binary Ninja
   work of every request that reads or changes a binary, and of the two load routes.
 - **Changed defaults.** The server does not start by itself, the plugin shows no message boxes, MCP client
@@ -251,17 +252,17 @@ Every MCP tool has a definition (name, description and input schema) that the cl
 of the context window those definitions use depends on the tool set and on the client.
 
 **Measured definition size per tool set.** Characters of the `tools/list` result as the bridge serializes it
-(compact JSON), measured on 2026-11-18 with `tools/measure_tool_definitions.py` and mcp 1.27.2 (the bridge's own
+(compact JSON), measured on 2026-11-29 with `tools/measure_tool_definitions.py` and mcp 1.27.2 (the bridge's own
 `--list-tools` flag prints the same numbers). The token column is characters divided by 4, rounded to the nearest
 hundred: a rough estimate, because the real count depends on the model's tokenizer and on how the client wraps tool
 definitions. A test (`test_toolsets.py`) fails when this table no longer matches the code.
 
 | Tool set | Tools | Characters | About tokens | For |
 |---|---|---|---|---|
-| `core` (default) | 25 | 9,230 | 2,300 | everyday work: open, close, find, read, follow, annotate; one tool per job |
-| `analysis` | 50 | 21,199 | 5,300 | `core` plus the data-flow, control-flow and call-graph tools |
+| `core` (default) | 25 | 9,404 | 2,400 | everyday work: open, close, find, read, follow, annotate; one tool per job |
+| `analysis` | 50 | 23,148 | 5,800 | `core` plus the data-flow, control-flow and call-graph tools |
 | `upstream` | 53 | 19,334 | 4,800 | exactly the tool names of upstream v1.1.0, for prompts written for upstream |
-| `full` | 86 | 35,348 | 8,800 | every tool, including the overlapping pairs below |
+| `full` | 86 | 37,297 | 9,300 | every tool, including the overlapping pairs below |
 
 For comparison, measured with the same script: the bridge of upstream v1.1.0 registers 53 tools in 22,122
 characters, and the bridge of the earlier release of this code (`binja-mcp-advanced`) registered 92 tools in
@@ -431,6 +432,8 @@ failed request referred to, for example `Could not find function: <name>`.
 - The suite was run on Windows only; the CI workflow is its first run on macOS and Linux.
 - The analysis tools report what Binary Ninja's static analysis shows. Dominance, slices, value sets and "unchecked"
   results are hints that can miss behaviour; each such tool lists its blind spots in its answer.
+- `bn_il_search` builds the IL of each function it searches unless `generate=false`. Its time budget is checked
+  between functions and between statements, so building the IL of one very large function can run past it.
 - `per-view` lock mode lets requests for different binaries run at the same time. Binary Ninja documents no
   thread-safety guarantee for this, so it is experimental. In the default `global` mode one lock serializes the
   Binary Ninja work of every request that reads or changes a binary, and of `/load` and `/x/loadBinary`; `/status`,

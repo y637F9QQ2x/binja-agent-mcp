@@ -79,6 +79,105 @@ def _slice_caller(view):
     view.add_fake_function(fb.Function(view, 'outer', a, insns, None, (p0,), (), mlil))
 
 
+A_MAPPER = 0x140001740
+A_MIXED = 0x140001780
+
+
+def _direct_call(fb, addr, target, text, params, output=()):
+    """An MLIL-SSA call statement to a constant target; its outputs are what it writes."""
+    n = fb.ILNode('MLIL_CALL_SSA', text, addr, dest=fb.ILNode('MLIL_CONST_PTR', '%#x' % target, addr, constant=target),
+                  params=list(params), output=list(output))
+    n.vars_written = list(output)
+    return n
+
+
+def _with_llil_mapping(fb, func, table):
+    """Replace func.get_llils_at (this instance only): an address in `table` maps to the NON-SSA MLIL statements
+    whose indexes table[address] lists, wherever those statements are. Binary Ninja's LowLevelILInstruction.mlils can
+    return statements of other addresses this way; the fake's own get_llils_at returns only those at the address."""
+    plain = func.get_llils_at
+
+    def get_llils_at(addr, arch=None):
+        if addr in table:
+            stmts = func.mlil.instructions
+            return [fb.LLILAt(addr, [stmts[i] for i in table[addr]])]
+        return plain(addr, arch)
+    func.get_llils_at = get_llils_at
+
+
+def _call_mapping(view):
+    """extra builder: 'mapper' at A_MAPPER, the LLIL -> MLIL mapping cases of one function.
+    +0x0   h = CreateFileW(0); its LLIL also maps to the two statements that use h (+0x6 and the memcpy at +0x9)
+    +0xf   a nop with no MLIL statement of its own whose LLIL maps to the calls at +0x0 and +0x9 (indirect only)
+    +0x10  two direct MLIL calls at one address (CreateFileW(1), memcpy(2))
+    +0x16  an indirect call r() and a direct memcpy(3) at one address"""
+    fb = H.fake_bv()
+    IL, SV, Var = fb.ILNode, fb.SSAVariable, fb.Variable
+    a = A_MAPPER
+    cf, mc = fb.A_IMP_CREATEFILE, fb.A_IMP_MEMCPY
+    insns = [fb.Insn(a + 0x0, 6, 'call qword [rel %#x]' % cf, 'int64_t h = CreateFileW(0)', 'call', cf),
+             fb.Insn(a + 0x6, 3, 'mov rbx, rax', 'int64_t h2 = h'),
+             fb.Insn(a + 0x9, 6, 'call qword [rel %#x]' % mc, 'memcpy(h2)', 'call', mc),
+             fb.Insn(a + 0xf, 1, 'nop', None),
+             fb.Insn(a + 0x10, 6, 'call qword [rel %#x]' % cf, 'CreateFileW(1); memcpy(2)', 'call', cf),
+             fb.Insn(a + 0x16, 2, 'call rax', 'r(); memcpy(3)', 'call', None),
+             fb.Insn(a + 0x18, 1, 'retn', 'return', 'ret')]
+    h, h2, r = Var('h', 30), Var('h2', 31), Var('r', 32)
+
+    def mlil(func):
+        open_call = _direct_call(fb, a, cf, 'h#1 = CreateFileW(0)', [IL('MLIL_CONST', '0', a, constant=0)], [SV(h, 1)])
+        h_read = IL('MLIL_VAR_SSA', 'h#1', a + 0x6)
+        h_read.src = SV(h, 1)
+        copy = IL('MLIL_SET_VAR_SSA', 'h2#1 = h#1', a + 0x6, dest=SV(h2, 1), src=h_read)
+        copy.vars_written, copy.vars_read = [SV(h2, 1)], [SV(h, 1)]
+        h2_read = IL('MLIL_VAR_SSA', 'h2#1', a + 0x9)
+        h2_read.src = SV(h2, 1)
+        use_call = _direct_call(fb, a + 0x9, mc, 'memcpy(h2#1)', [h2_read])
+        use_call.vars_read = [SV(h2, 1)]
+        twin_a = _direct_call(fb, a + 0x10, cf, 'CreateFileW(1)', [IL('MLIL_CONST', '1', a + 0x10, constant=1)])
+        twin_b = _direct_call(fb, a + 0x10, mc, 'memcpy(2)', [IL('MLIL_CONST', '2', a + 0x10, constant=2)])
+        r_read = IL('MLIL_VAR_SSA', 'r#1', a + 0x16)
+        r_read.src = SV(r, 1)
+        indirect = IL('MLIL_CALL_SSA', 'r#1()', a + 0x16, dest=r_read, params=[], output=[])
+        direct = _direct_call(fb, a + 0x16, mc, 'memcpy(3)', [IL('MLIL_CONST', '3', a + 0x16, constant=3)])
+        return [open_call, copy, use_call, twin_a, twin_b, indirect, direct,
+                IL('MLIL_RET', 'return', a + 0x18, src=[])], None
+
+    f = fb.Function(view, 'mapper', a, insns, None, (), (h, h2, r), mlil)
+    _with_llil_mapping(fb, f, {a: (0, 1, 2), a + 0xf: (0, 2)})
+    view.add_fake_function(f)
+
+
+def _mixed_indirect(view):
+    """extra builder: 'mixed' at A_MIXED with two unresolved-indirect call sites. +0x0 is an indirect call whose
+    destination value set is {helper, leaf}; its LLIL also maps to the direct CreateFileW call at +0x4. +0x2 is a call
+    instruction whose MLIL is a jump, so it has no MLIL call statement."""
+    fb = H.fake_bv()
+    IL, SV, Var, PVS = fb.ILNode, fb.SSAVariable, fb.Variable, fb.PossibleValueSet
+    a = A_MIXED
+    cf = fb.A_IMP_CREATEFILE
+    insns = [fb.Insn(a + 0x0, 2, 'call rax', 't(0)', 'call', None),
+             fb.Insn(a + 0x2, 2, 'call rbx', 'u()', 'call', None),
+             fb.Insn(a + 0x4, 6, 'call qword [rel %#x]' % cf, 'CreateFileW(0)', 'call', cf),
+             fb.Insn(a + 0xa, 1, 'retn', 'return', 'ret')]
+    t, u = Var('t', 40), Var('u', 41)
+
+    def mlil(func):
+        t_read = IL('MLIL_VAR_SSA', 't#1', a)
+        t_read.src = SV(t, 1)
+        t_read._pvs = PVS.in_set_of_values([fb.A_HELPER, fb.A_LEAF])
+        indirect = IL('MLIL_CALL_SSA', 't#1(0)', a, dest=t_read, params=[], output=[])
+        u_read = IL('MLIL_VAR_SSA', 'u#1', a + 0x2)
+        u_read.src = SV(u, 1)
+        jump = IL('MLIL_JUMP', 'jump(u#1)', a + 0x2, dest=u_read)
+        direct = _direct_call(fb, a + 0x4, cf, 'CreateFileW(0)', [])
+        return [indirect, jump, direct, IL('MLIL_RET', 'return', a + 0xa, src=[])], None
+
+    f = fb.Function(view, 'mixed', a, insns, None, (), (t, u), mlil)
+    _with_llil_mapping(fb, f, {a: (0, 2)})
+    view.add_fake_function(f)
+
+
 class _LiveStringRef(object):
     """A StringReference whose value reads the view's CURRENT bytes, as the real Binary Ninja API does
     (binaryninja/binaryview.py, class StringReference: value = view.read(start, length).decode(...)). The fake's own
@@ -340,16 +439,83 @@ class GraphAndSearchTests(_ExpertBase):
         self.api_error('BAD_ARGUMENT', 400, 'il_search')                 # no filter
         self.api_error('BAD_ARGUMENT', 400, 'il_search', operation='HLIL_IF')   # wrong level for il=mlil
 
-    def test_il_search_lists_functions_without_il_and_generate_builds_it(self):
+    def test_il_search_builds_missing_il_by_default_and_states_its_coverage_first(self):
         f = self.v.get_function_at(self.fb.A_GETINPUT)
         f.il_generated = False
         out = self.call('il_search', operation='MLIL_RET')
-        self.assertIn('getinput@0x140001580', out['result']['scan']['skipped_no_il'])
-        self.assertIn('generate=1', out['result']['note'])
-        out = self.call('il_search', operation='MLIL_RET', generate='1')
-        self.assertEqual(out['result']['scan']['skipped_no_il'], [])
-        e = self.api_error('NO_IL', 422, 'il_search', function='getinput', operation='MLIL_RET')
+        r = out['result']
+        self.assertEqual(list(r)[0], 'coverage')
+        cov = r['coverage']
+        self.assertEqual((r['generate'], cov['complete'], cov['gaps'], cov['generate']), (True, True, [], True))
+        self.assertEqual((cov['functions_searched'], cov['functions_skipped_no_il'], cov['functions_not_reached']),
+                         (cov['functions_in_scope'], 0, 0))
+        self.assertIn('getinput', [m['function'] for m in r['matches']])
+        self.assertEqual((r['scan']['skipped_no_il'], r['scan']['complete']), ([], True))
+        self.assertFalse(out['truncated'])
+        self.assertFalse([w for w in out['warnings'] if w.startswith('INCOMPLETE')])
+        # generate=0: only IL that already exists is searched, and the answer says what was left out
+        out = self.call('il_search', operation='MLIL_RET', generate='0')
+        r = out['result']
+        cov = r['coverage']
+        self.assertEqual((cov['complete'], cov['gaps'], cov['functions_skipped_no_il'], cov['generate']),
+                         (False, ['no-il'], 1, False))
+        self.assertEqual(cov['functions_searched'] + 1, cov['functions_in_scope'])
+        self.assertIn('getinput@0x140001580', r['scan']['skipped_no_il'])
+        self.assertFalse(r['scan']['complete'])
+        self.assertIn('generate=1', r['note'])
+        self.assertTrue(out['truncated'])
+        self.assertTrue(out['warnings'][0].startswith('INCOMPLETE SCAN (no-il)'), out['warnings'])
+        self.assertNotIn('getinput', [m['function'] for m in r['matches']])
+        e = self.api_error('NO_IL', 422, 'il_search', function='getinput', operation='MLIL_RET', generate='0')
         self.assertEqual(e.extra['function_status']['skipped'], False)
+
+    def test_il_search_that_searched_no_function_is_an_error(self):
+        for f in self.v.functions:
+            f.il_generated = False
+        e = self.api_error('NO_FUNCTIONS_SCANNED', 422, 'il_search', operation='MLIL_RET', generate='0')
+        cov = e.extra['coverage']
+        self.assertEqual((cov['functions_searched'], cov['complete'], cov['gaps']), (0, False, ['no-il']))
+        self.assertEqual(cov['functions_skipped_no_il'], cov['functions_in_scope'])
+        self.assertLessEqual(len(e.extra['skipped_no_il']), 20)
+        out = self.call('batch', items=[{'verb': 'il_search', 'params': {'operation': 'MLIL_RET', 'generate': '0'}}])
+        item = out['result']['items'][0]
+        self.assertEqual((item['ok'], item['error_code'], item['coverage']['functions_searched']),
+                         (False, 'NO_FUNCTIONS_SCANNED', 0))
+        self.assertIn('skipped_no_il', item)
+        self.assertTrue(self.call('il_search', operation='MLIL_RET')['result']['coverage']['complete'])
+
+    def test_il_search_max_functions_chain_covers_every_function_once(self):
+        full = self.call('il_search', operation='MLIL_RET', limit='5000')['result']
+        self.assertTrue(full['coverage']['complete'])
+        seen, frm, calls = [], '', 0
+        while calls < 20:
+            p = {'operation': 'MLIL_RET', 'limit': '5000', 'max_functions': '3'}
+            if frm:
+                p['from_function'] = frm
+            out = self.call('il_search', **p)
+            r = out['result']
+            seen.extend(m['va'] for m in r['matches'])
+            calls += 1
+            if r['coverage']['complete']:
+                self.assertIsNone(r['coverage']['resume_from_function'])
+                break
+            self.assertEqual(r['coverage']['gaps'], ['max_functions'])
+            self.assertTrue(out['truncated'])
+            self.assertTrue(out['warnings'][0].startswith('INCOMPLETE SCAN (max_functions)'), out['warnings'])
+            self.assertTrue(any(w.startswith('max_functions=3: searched only the first 3')
+                                for w in out['warnings']), out['warnings'])
+            self.assertEqual(r['scan']['resume_from_function'], r['coverage']['resume_from_function'])
+            frm = r['coverage']['resume_from_function']
+        self.assertGreater(calls, 2)
+        self.assertEqual(sorted(seen), sorted(m['va'] for m in full['matches']))
+        self.assertEqual(len(seen), len(set(seen)), 'a function was searched twice along the chain')
+
+    def test_il_search_page_full_is_not_complete(self):
+        out = self.call('il_search', operation='MLIL_RET', limit='1')
+        cov = out['result']['coverage']
+        self.assertEqual((cov['complete'], cov['page_full'], cov['gaps']), (False, True, []))
+        self.assertEqual(out['next_offset'], 1)
+        self.assertFalse([w for w in out['warnings'] if w.startswith('INCOMPLETE')])
 
     def test_list_verbs_report_truncation_at_their_cap(self):
         out = self.call('xrefs', va='helper', limit='1')
@@ -436,6 +602,54 @@ class RenderAndPackTests(_ExpertBase):
             self.call('decompile', function='0x140001004')                 # inside main, not a start
         with self.assertRaises(self.rc.NotFoundError):
             self.call('decompile', function='MAIN')                        # never a case-insensitive guess
+
+    def _pseudo_c(self, func, lines, available=True):
+        """Give func (this object only) a 'Pseudo C' language representation that prints `lines`; returns the
+        record of the names asked for and the roots printed."""
+        fb = self.fb
+        seen = []
+
+        class _Rep(object):
+            def __init__(self):
+                self.hlil = func.hlil
+
+            def get_linear_lines(self, root, settings=None):
+                seen.append(root)
+                return [fb.DTLine(a, t) for (a, t) in lines]
+
+        def rep(name):
+            seen.append(name)
+            return _Rep()
+        func.language_representation = rep
+        func.language_representation_if_available = rep if available else (lambda name: None)
+        return seen
+
+    def test_decompile_pseudo_c_prints_the_hlil_as_c(self):
+        f = self.v.get_functions_by_name('main')[0]
+        seen = self._pseudo_c(f, [(f.start, 'int64_t main()'), (f.start + 4, '    helper(0x10);')])
+        out = self.call('decompile', function='main', il='pseudo_c')
+        r = out['result']
+        self.assertEqual((r['il'], r['render_used'], r['ssa'], r['total_lines']), ('pseudo_c', 'pseudo_c', False, 2))
+        self.assertIn('%08x      helper(0x10);' % (f.start + 4), r['text'])
+        self.assertEqual(seen[0], 'Pseudo C')
+        self.assertIsInstance(seen[1], self.fb.HLRoot)
+        self.assertIn('same HLIL', r['note'])
+        self.assertEqual(out['warnings'], [])
+        out = self.call('decompile', function='main', il='pseudo_c', ssa='1')
+        self.assertFalse(out['result']['ssa'])
+        self.assertTrue(any(w.startswith('ssa ignored') for w in out['warnings']), out['warnings'])
+        self.assertNotIn('note', self.call('decompile', function='main')['result'])
+        self.assertIn('pseudo_c', self.call('server_info')['result']['il_levels'])
+
+    def test_decompile_pseudo_c_without_a_rendering_is_no_il(self):
+        e = self.api_error('NO_IL', 422, 'decompile', function='helper', il='pseudo_c')
+        self.assertEqual((e.extra['il'], e.extra['generate']), ('pseudo_c', True))
+        self.assertIn('function_status', e.extra)
+        f = self.v.get_functions_by_name('main')[0]
+        self._pseudo_c(f, [(f.start, 'x')], available=False)
+        e = self.api_error('NO_IL', 422, 'decompile', function='main', il='pseudo_c', generate='0')
+        self.assertFalse(e.extra['generate'])
+        self.assertEqual(self.call('decompile', function='main', il='pseudo_c')['result']['total_lines'], 1)
 
     def pack(self, view=None, **kw):
         p = dict(function='main', depth='3', disasm='1')
@@ -969,6 +1183,124 @@ class CompositionVerbTests(_ExpertBase):
         self.assertIs(self.v.analysis_state, before)
         self.assertEqual(len(self.v.write_calls), writes_before)   # no verb wrote bytes
         self.assertEqual(self.v.save_calls, [])
+
+
+class CallSiteMappingTests(_ExpertBase):
+    """The statements at a call site: the LLIL at an address can map to MLIL statements of other addresses
+    (fixtures 'mapper' and 'mixed'), and two MLIL calls can sit at one address."""
+
+    def setUp(self):
+        super().setUp()
+        self.mv = self.view('map', 'foo.dll', 'A', _call_mapping)
+        self.a = A_MAPPER
+
+    def test_mlil_at_returns_the_statements_of_the_address_and_labels_the_mapping(self):
+        f = self.mv.get_function_at(self.a)
+        meta = {}
+        got = self.ex.mlil_at(f, self.a, True, True, meta)
+        self.assertEqual([(s.address, s.instr_index) for s in got], [(self.a, 0)])
+        self.assertEqual(meta, {'mapping': 'address'})
+        got = self.ex.mlil_at(f, self.a, False, True, meta)
+        self.assertEqual([(s.address, s.instr_index) for s in got], [(self.a, 0)])
+        got = self.ex.mlil_at(f, self.a + 0xf, True, True, meta)
+        self.assertEqual([s.address for s in got], [self.a, self.a + 0x9])
+        self.assertEqual(meta, {'mapping': 'indirect'})
+        self.assertEqual(self.ex.mlil_at(f, self.a + 0x7, True, True, meta), [])
+        self.assertEqual(meta, {'mapping': 'none'})
+        self.assertEqual([s.instr_index for s in self.ex.mlil_ssa_at(f, self.a + 0x10, meta=meta)], [3, 4])
+        self.assertEqual(meta, {'mapping': 'address'})
+        self.assertEqual([s.instr_index for s in self.ex.mlil_ssa_at(f, self.a)], [0])   # meta is optional
+
+    def test_call_site_verbs_use_the_call_at_the_address(self):
+        site = hex(self.a)
+        out = self.call('backward_slice', self.mv, call_site=site, arg_index=0)
+        self.assertEqual(out['warnings'], [])
+        self.assertNotIn('instr_index', out['limits'])
+        self.assertIn('CreateFileW', out['result']['call_site']['text'])
+        self.assertEqual([(s['kind'], s['value']) for s in out['result']['sources']], [('const', '0x0')])
+        r = self.call('return_check', self.mv, call_site=site)['result']
+        self.assertEqual((r['callee'], r['outputs']), ('CreateFileW', ['h#1']))
+        out = self.call('possible_values', self.mv, va=site)
+        self.assertEqual([s['va'] for s in out['result']['statements']], [site])
+        self.assertEqual(out['warnings'], [])
+        out = self.call('branch_dependence', self.mv, va=site)
+        self.assertEqual([s['va'] for s in out['result']['statements']], [site])
+        frame = self.call('interproc_slice', self.mv, call_site=site, arg_index=0)['result']['frames'][0]
+        self.assertNotIn('error', frame)
+        self.assertNotIn('warnings', frame)
+
+    def test_an_indirect_mapping_is_flagged_and_candidates_name_their_own_address(self):
+        site = hex(self.a + 0xf)
+        with self.assertRaises(self.rc.AmbiguousError) as cm:
+            self.call('backward_slice', self.mv, call_site=site, arg_index=0)
+        self.assertEqual(sorted((c['start'], c['instr_index'], c['callee']) for c in cm.exception.candidates),
+                         [(hex(self.a), 0, 'CreateFileW'), (hex(self.a + 0x9), 2, 'memcpy')])
+        out = self.call('backward_slice', self.mv, call_site=site, arg_index=0, instr_index=2)
+        self.assertIn('memcpy', out['result']['call_site']['text'])
+        self.assertEqual(out['limits']['instr_index'], 2)
+        self.assertTrue(any(w.startswith('mapping=indirect') for w in out['warnings']), out['warnings'])
+        out = self.call('possible_values', self.mv, va=site)
+        self.assertEqual(sorted(s['va'] for s in out['result']['statements']), [hex(self.a), hex(self.a + 0x9)])
+        self.assertTrue(any(w.startswith('mapping=indirect') for w in out['warnings']), out['warnings'])
+        out = self.call('branch_dependence', self.mv, va=site)
+        self.assertTrue(any(w.startswith('mapping=indirect') for w in out['warnings']), out['warnings'])
+        out = self.call('ssa_def', self.mv, function='mapper', var='h', at_va=site)
+        self.assertTrue(any(w.startswith('mapping=indirect') for w in out['warnings']), out['warnings'])
+        frame = self.call('interproc_slice', self.mv, call_site=site, arg_index=0,
+                          callee='memcpy')['result']['frames'][0]
+        self.assertTrue(any(w.startswith('mapping=indirect') for w in frame['warnings']), frame)
+
+    def test_two_calls_at_one_address_need_a_selector(self):
+        site = hex(self.a + 0x10)
+        with self.assertRaises(self.rc.AmbiguousError) as cm:
+            self.call('return_check', self.mv, call_site=site)
+        self.assertEqual(sorted(c['instr_index'] for c in cm.exception.candidates), [3, 4])
+        self.assertEqual({c['start'] for c in cm.exception.candidates}, {site})
+        self.assertEqual(self.call('return_check', self.mv, call_site=site, instr_index=4)['result']['callee'],
+                         'memcpy')
+        self.assertEqual(self.call('return_check', self.mv, call_site=site, callee='CreateFileW')['result']['callee'],
+                         'CreateFileW')
+        self.assertEqual(self.call('return_check', self.mv, call_site=site, callee='__imp_memcpy')['result']['callee'],
+                         'memcpy')
+        self.assertEqual(self.call('return_check', self.mv, call_site=site,
+                                   callee=hex(self.fb.A_IMP_MEMCPY))['result']['callee'], 'memcpy')
+        e = self.api_error('BAD_ARGUMENT', 400, 'return_check', self.mv, call_site=site, instr_index=9)
+        self.assertEqual(sorted(c['instr_index'] for c in e.extra['candidates']), [3, 4])
+        self.api_error('BAD_ARGUMENT', 400, 'backward_slice', self.mv, call_site=site, arg_index=0, callee='nosuch')
+        self.api_error('BAD_ARGUMENT', 400, 'return_check', self.mv, call_site=site, instr_index=-2)
+        self.api_error('BAD_ARGUMENT', 400, 'return_check', self.mv, call_site=site, callee='12345')
+        frame = self.call('interproc_slice', self.mv, call_site=site, arg_index=0)['result']['frames'][0]
+        self.assertEqual((frame['error_code'], len(frame['candidates'])), ('AMBIGUOUS', 2))
+        frame = self.call('interproc_slice', self.mv, call_site=site, arg_index=0, instr_index=3)['result']['frames'][0]
+        self.assertIn('CreateFileW', frame['call_site']['text'])
+
+    def test_prefer_indirect_keeps_the_indirect_call_only_when_there_is_one(self):
+        f = self.mv.get_function_at(self.a)
+        self.assertEqual(self.ex._call_at(self.mv, f, self.a + 0x16, True, None, prefer_indirect=True).instr_index, 5)
+        with self.assertRaises(self.rc.AmbiguousError):
+            self.ex._call_at(self.mv, f, self.a + 0x16, True)
+        with self.assertRaises(self.rc.AmbiguousError) as cm:
+            self.ex._call_at(self.mv, f, self.a + 0x10, True, None, prefer_indirect=True)
+        self.assertEqual(sorted(c['instr_index'] for c in cm.exception.candidates), [3, 4])
+
+    def test_resolve_dispatch_lists_the_sites_it_could_not_examine(self):
+        v = self.view('mix', 'foo.dll', 'A', _mixed_indirect)
+        out = self.call('resolve_dispatch', v, function='mixed')
+        r = out['result']
+        self.assertEqual((r['sites_found'], r['sites_examined'], r['sites_skipped'], r['sites_resolved']), (2, 2, 1, 1))
+        self.assertEqual(r['resolved'][0]['site'], hex(A_MIXED))
+        self.assertEqual(sorted(t['target_name'] for t in r['resolved'][0]['targets']), ['helper', 'leaf'])
+        sk = r['skipped_sites']
+        self.assertEqual([(s['site'], s['error_code'], s['kind']) for s in sk],
+                         [(hex(A_MIXED + 0x2), 'BAD_ARGUMENT', 'call')])
+        self.assertIn('no MLIL-SSA call statement', sk[0]['reason'])
+        self.assertTrue(any('NOT resolved' in w for w in out['warnings']), out['warnings'])
+        r = self.call('resolve_dispatch', v, function='mixed', call_site=hex(A_MIXED))['result']
+        self.assertEqual((r['sites_examined'], r['sites_skipped'], r['resolved'][0]['method']), (1, 0, 'value-set'))
+        self.api_error('BAD_ARGUMENT', 400, 'resolve_dispatch', v, function='mixed', call_site=hex(A_MIXED + 0x2))
+        r = self.call('resolve_dispatch', self.mv, function='mapper', call_site=hex(self.a + 0x10),
+                      callee='memcpy')['result']
+        self.assertEqual([t['target_name'] for t in r['resolved'][0]['targets']], ['memcpy'])
 
 
 if __name__ == '__main__':

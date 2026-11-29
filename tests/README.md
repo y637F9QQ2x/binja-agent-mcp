@@ -35,12 +35,12 @@ the tag still names that commit, and sets `BN_MCP_TEST_BASELINE` for the suite.
 
 ## Result
 
-Run on 2026-11-18 on Windows 11 with Python 3.14.6, mcp 1.27.2, requests 2.34.2 and anyio 4.13.0:
+Run on 2026-11-29 on Windows 11 with Python 3.14.6, mcp 1.27.2, requests 2.34.2 and anyio 4.16.0:
 
 | Configuration | Result |
 |---|---|
-| without `BN_MCP_TEST_BASELINE` | `Ran 212 tests ... OK (skipped=9)`: the six backward-compatibility tests and the upstream measurement are skipped as well |
-| `BN_MCP_TEST_BASELINE` set | not run again after the last changes (the bind policy, the token file, the `claude mcp add` command, the plugin switches); the run before them gave `Ran 210 tests ... OK (skipped=2)`. The CI workflow runs this configuration. |
+| without `BN_MCP_TEST_BASELINE` | `Ran 230 tests ... OK (skipped=9)`: the six backward-compatibility tests and the upstream measurement are skipped as well |
+| `BN_MCP_TEST_BASELINE` set | not run again after the last changes (the bind policy, the token file, the `claude mcp add` command, the plugin switches, the call-site selection, the `bn_il_search` coverage and the tool parameters added for parity); the run before them gave `Ran 210 tests ... OK (skipped=2)`. The CI workflow runs this configuration. |
 
 Two tests are skipped in every configuration here: `VenvRerun` re-runs the bridge tests under `<plugin>/.venv` and
 runs only when the current Python cannot import `mcp`, and `test_two_real_files_that_differ_only_by_case` needs a
@@ -80,8 +80,9 @@ runs them.
 | `test_resolution_and_scoping` | Every `binary` selector form; duplicate names give 409 with candidates, unknown ones 404 with `available`, relative paths 400; paths and names compared without case on Windows only (the POSIX rules are also checked on Windows); per-thread request scopes; nested scopes restore their state. |
 | `test_http_threading` | The real threaded server: global and per-view lock modes, lock order, bounded waits (503 `BUSY`), health paths while a view is locked, the bind policy (no second listener on a port; a restart binds at once; the socket options per platform), POST routes, non-ASCII headers, 410 `GONE` behind a close. |
 | `test_backcompat_routes` | Every legacy route answers with the same status and a superset of the upstream JSON keys (with the baseline); `patch_bytes` save policy; the exact key set of the `/status` server block; the Python 3.10 grammar of every plugin file. |
-| `test_expert_ops` | The verbs behind the `bn_*` tools on the fake program, including the context pack's fail-closed rules (patched bytes, unfinished analysis), the batch verb and the exact route tables. |
+| `test_expert_ops` | The verbs behind the `bn_*` tools on the fake program, including the context pack's fail-closed rules (patched bytes, unfinished analysis), the batch verb and the exact route tables; the call at a call site (statements Binary Ninja maps from other addresses, `instr_index` / `callee` for two calls at one address, sites `bn_resolve_dispatch` could not examine), the coverage of `bn_il_search` (IL built by default, `NO_FUNCTIONS_SCANNED`, a `max_functions` resume chain) and `il=pseudo_c`. |
 | `test_bridge` | Every registered tool through FastMCP: selector forwarding, routes, POST fallback, the HTTP concurrency gate, the retry policy, the worker-thread limiter and the respond-once guard; proxy variables are ignored; `BN_MCP_URL` accepts the loopback server only; the `/status` probe stays inside the call deadline; the watchdog's choice of processes; the `binary` schema description; `_meta` for an output cap above 50,000. |
+| `test_bridge_parity` | From the source ASTs (no import, no `mcp`): every parameter a verb reads is sent by its `bn_*` tool (or allowlisted with the reason), every key a tool sends is read by its verb, every routed verb has a tool, and the check notices a dropped or a new parameter. |
 | `test_toolsets` | Tool-set selection and its error cases, tool-set membership, no overlapping pair in `core`, the definitions sent per set (no `outputSchema`, no generated titles, valid `See also` lines, the 4,096-character description limit), the README measurement table, and the output cap. |
 | `test_local_auth` | The Host allowlist, the refusal of browser requests, the token (missing, wrong, truncated), refused state-changing requests that have no effect, no CORS header, the token-file lifecycle (including a temporary file with a new name that leaves a planted file alone), the same token-file path in plugin, bridge and client, and the bridge end to end. |
 | `test_bn_mcp_client` | `caps` and `pack` against stub servers and the real server: the token header, every refusal reason, BUSY retries, bad `--out` paths, `--overwrite`, atomic writes, the one-line output, `caps --strict` exit codes, the loopback-only URL. |

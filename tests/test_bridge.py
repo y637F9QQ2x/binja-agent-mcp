@@ -37,15 +37,18 @@ BN_SIGNATURES = {
     'bn_binary_info': [('binary', '')],
     'bn_function_status': [('function', REQ), ('binary', '')],
     'bn_decompile': [('function', REQ), ('il', 'hlil'), ('ssa', False), ('render', 'ast'), ('line_offset', 0),
-                     ('max_lines', 150), ('max_chars', 12000), ('binary', '')],
+                     ('max_lines', 150), ('max_chars', 12000), ('generate', True), ('binary', '')],
     'bn_il_search': [('function', ''), ('il', 'mlil'), ('operation', ''), ('callee', ''), ('constant', ''),
-                     ('text_regex', ''), ('offset', 0), ('limit', 100), ('binary', '')],
-    'bn_ssa_def': [('function', REQ), ('var', REQ), ('version', -1), ('at_va', ''), ('binary', '')],
-    'bn_ssa_uses': [('function', REQ), ('var', REQ), ('version', -1), ('at_va', ''), ('binary', '')],
+                     ('text_regex', ''), ('offset', 0), ('limit', 100), ('generate', True), ('from_function', ''),
+                     ('max_functions', 2000), ('binary', '')],
+    'bn_ssa_def': [('function', REQ), ('var', REQ), ('version', -1), ('at_va', ''), ('generate', True),
+                   ('binary', '')],
+    'bn_ssa_uses': [('function', REQ), ('var', REQ), ('version', -1), ('at_va', ''), ('limit', 500),
+                    ('generate', True), ('binary', '')],
     'bn_backward_slice': [('call_site', REQ), ('arg_index', REQ), ('function', ''), ('max_depth', 24),
-                          ('max_nodes', 200), ('binary', '')],
+                          ('max_nodes', 200), ('instr_index', -1), ('callee', ''), ('binary', '')],
     'bn_possible_values': [('va', REQ), ('function', ''), ('operand', ''), ('var', ''), ('when', 'before'),
-                           ('options', ''), ('binary', '')],
+                           ('options', ''), ('max_complexity', 20000), ('binary', '')],
     'bn_branch_dependence': [('va', REQ), ('function', ''), ('binary', '')],
     'bn_cfg': [('function', REQ), ('level', 'disasm'), ('max_blocks', 200), ('binary', '')],
     'bn_dominators': [('function', REQ), ('block_va', REQ), ('kind', 'dominators'), ('level', 'disasm'),
@@ -55,24 +58,24 @@ BN_SIGNATURES = {
     'bn_callers': [('function', REQ), ('depth', 1), ('max_nodes', 100), ('binary', '')],
     'bn_callees': [('function', REQ), ('depth', 1), ('max_nodes', 100), ('include_imports', True), ('binary', '')],
     'bn_call_paths': [('src', REQ), ('dst', REQ), ('max_hops', 6), ('max_paths', 20), ('binary', '')],
-    'bn_return_check': [('call_site', REQ), ('function', ''), ('binary', '')],
+    'bn_return_check': [('call_site', REQ), ('function', ''), ('instr_index', -1), ('callee', ''), ('binary', '')],
     'bn_sinks': [('preset', ''), ('names', ''), ('include_builtins', True), ('offset', 0), ('limit', 100),
-                 ('binary', '')],
+                 ('function', ''), ('scan_intrinsics', None), ('max_refs_per_symbol', 5000), ('binary', '')],
     'bn_undominated_sinks': [('function', REQ), ('gate', ''), ('preset', ''), ('binary', '')],
     'bn_stack_frame': [('function', REQ), ('binary', '')],
     'bn_handler_slice': [('function', REQ), ('depth', 3), ('max_callees', 40), ('max_chars', 16000),
                          ('include', 'hlil,callers,types,strings,imports'), ('disasm', False), ('binary', '')],
     'bn_resolve_entity': [('ref', REQ), ('binary', '')],
     'bn_resolve_dispatch': [('function', REQ), ('call_site', ''), ('max_targets', 64), ('options', ''),
-                            ('binary', '')],
+                            ('instr_index', -1), ('callee', ''), ('binary', '')],
     'bn_ndr_decode': [('va', REQ), ('count', 0), ('format', 'oif'), ('param_offset', 0), ('max_params', 32),
                       ('header', False), ('length', 0), ('binary', '')],
     'bn_interproc_slice': [('call_site', REQ), ('arg_index', REQ), ('function', ''), ('max_hops', 2),
-                           ('max_frames', 24), ('gate', ''), ('binary', '')],
+                           ('max_frames', 24), ('gate', ''), ('instr_index', -1), ('callee', ''), ('binary', '')],
     'bn_bytes_at': [('va', REQ), ('length', 16), ('binary', '')],
     'bn_xrefs': [('va', REQ), ('kind', 'code'), ('offset', 0), ('limit', 100), ('binary', '')],
     'bn_debug_info_status': [('binary', '')],
-    'bn_uninit_reads': [('function', REQ), ('binary', '')],
+    'bn_uninit_reads': [('function', REQ), ('limit', 500), ('binary', '')],
     'bn_compute': [('expr', REQ)],
     'bn_batch': [('items_json', REQ), ('binary', '')],
     'bn_close_binary': [('binary', REQ)],
@@ -393,6 +396,39 @@ class BridgeTests(unittest.TestCase):
         self.b.get_il('x&y=1#z', binary='b+c')
         q = self.last('/il')['query']
         self.assertEqual((q['name'], q['binary']), ('x&y=1#z', 'b+c'))
+
+    def test_parameters_the_server_reads_are_sent_by_their_tools(self):
+        ok = {'ok': True, 'result': {}}
+        for path in ('/x/sinks', '/x/ilSearch', '/x/backwardSlice', '/x/decompile', '/x/uninitReads'):
+            self.route(path, 200, ok)
+        self.b.bn_sinks(binary='foo.dll')
+        q = self.last('/x/sinks')['query']
+        self.assertNotIn('scan_intrinsics', q)          # None: not sent, so the server chooses (on for one function)
+        self.assertNotIn('function', q)
+        self.assertEqual(q['max_refs_per_symbol'], '5000')
+        self.b.bn_sinks(function='main', scan_intrinsics=False, max_refs_per_symbol=7, binary='foo.dll')
+        q = self.last('/x/sinks')['query']
+        self.assertEqual((q['function'], q['scan_intrinsics'], q['max_refs_per_symbol']), ('main', '0', '7'))
+        self.b.bn_il_search(callee='CreateFileW', binary='foo.dll')
+        q = self.last('/x/ilSearch')['query']
+        self.assertEqual((q['generate'], q['max_functions'], q['limit']), ('1', '2000', '100'))
+        self.assertNotIn('from_function', q)
+        self.b.bn_il_search(callee='CreateFileW', generate=False, from_function='0x140001000', max_functions=3,
+                            binary='foo.dll')
+        q = self.last('/x/ilSearch')['query']
+        self.assertEqual((q['generate'], q['from_function'], q['max_functions']), ('0', '0x140001000', '3'))
+        self.b.bn_backward_slice('0x140001000', 0, binary='foo.dll')
+        q = self.last('/x/backwardSlice')['query']
+        self.assertEqual(q['instr_index'], '-1')         # -1: not given (the server does not echo it)
+        self.assertNotIn('callee', q)
+        self.b.bn_backward_slice('0x140001000', 0, instr_index=4, callee='memcpy', binary='foo.dll')
+        q = self.last('/x/backwardSlice')['query']
+        self.assertEqual((q['instr_index'], q['callee']), ('4', 'memcpy'))
+        self.b.bn_decompile('main', il='pseudo_c', generate=False, binary='foo.dll')
+        q = self.last('/x/decompile')['query']
+        self.assertEqual((q['il'], q['generate'], q['max_lines']), ('pseudo_c', '0', '150'))
+        self.b.bn_uninit_reads('main', binary='foo.dll')
+        self.assertEqual(self.last('/x/uninitReads')['query']['limit'], '500')
 
     def test_legacy_tools_are_registered_with_binary_and_new_tools_exist(self):
         tm = self.b.mcp._tool_manager

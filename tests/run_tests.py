@@ -36,9 +36,9 @@ WHAT IT DOES
     and no server started by a test binds 9009. A tripwire makes any connect of this process to 127.0.0.1:9009 fail.
 
 Test modules (stdlib unittest only): test_resolution_and_scoping, test_http_threading, test_backcompat_routes,
-test_expert_ops, test_bridge, test_toolsets, test_local_auth, test_bn_mcp_client, test_load_binary,
-test_static_rules, test_plugin_glue, test_hardening, test_mcp_clients, test_tools (see README.md). Nothing here
-talks to a real Binary Ninja.
+test_expert_ops, test_bridge, test_bridge_parity, test_toolsets, test_local_auth, test_bn_mcp_client,
+test_load_binary, test_static_rules, test_plugin_glue, test_hardening, test_mcp_clients, test_tools (see README.md).
+Nothing here talks to a real Binary Ninja.
 """
 
 import argparse

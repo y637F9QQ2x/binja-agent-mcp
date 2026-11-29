@@ -53,6 +53,8 @@ members a test exercises; every other member is feature-detected)
   BasicBlock: start, end, index, iteration (instruction text), outgoing_edges (.target .type .back_edge),
     dominators, post_dominators, strict_*, immediate_*, dominance_frontier, post_dominance_frontier,
     dominator_tree_children, post_dominator_tree_children
+  Language representation (decompile il=pseudo_c): Function.language_representation(name) and
+    language_representation_if_available(name), LanguageRepresentationFunction.hlil and get_linear_lines(root)
 """
 
 from __future__ import annotations
@@ -935,15 +937,56 @@ def _asm_lines(bv, func):
     return out
 
 
-def render_function_lines(bv, func, il='hlil', ssa=False, render='ast', generate=True):
-    """(lines [(addr, text)], render_used). render_used is one of 'ast-lines', 'ast-get_lines', 'non-ast', 'asm'.
+_PSEUDO_C_NAME = 'Pseudo C'
+_PSEUDO_C_NOTE = ('pseudo_c prints the same HLIL as il=hlil in C syntax (a second printer, not a second analysis): '
+                  'when both agree, that does not confirm the lifting, the CFG or the data flow; compare with '
+                  'il=mlil, llil or asm for that')
 
-    il='asm' renders the disassembly of each basic block in address order. HLIL with render='ast' renders the AST
+
+def _pseudo_c_lines(func, generate=True):
+    """[(addr, text)] of the Pseudo C rendering of func: the language representation named 'Pseudo C' (its
+    *_if_available form when generate is false) prints the root of its own HLIL with get_linear_lines. No
+    representation, or one without HLIL, is NO_IL (422) with the skip status, like a missing IL level."""
+    attr = 'language_representation' if generate else 'language_representation_if_available'
+    getter = getattr(func, attr, None)
+    rep = None
+    if callable(getter):
+        try:
+            rep = getter(_PSEUDO_C_NAME)
+        except Exception:
+            rep = None
+    root = None
+    if rep is not None:
+        try:
+            root = rep.hlil.root
+        except Exception:
+            root = None
+    if root is None:
+        if generate:
+            why = 'no Pseudo C rendering is available for this function (no HLIL, or no such representation)'
+        else:
+            why = 'the Pseudo C rendering was not generated yet (generate=0 reads only what exists; pass generate=1)'
+        raise _api('NO_IL', 'pseudo_c for %s@%s: %s. A missing rendering is NOT evidence that there is no code; '
+                   'see function_status.skip_reason' % (getattr(func, 'name', '?'), _hx(getattr(func, 'start', 0)),
+                                                        why), 422,
+                   {'function_status': skip_status(func), 'function': _fref(func), 'il': 'pseudo_c', 'ssa': False,
+                    'generate': bool(generate)})
+    return _dtl_lines(rep.get_linear_lines(root), getattr(func, 'start', 0))
+
+
+def render_function_lines(bv, func, il='hlil', ssa=False, render='ast', generate=True):
+    """(lines [(addr, text)], render_used). render_used is one of 'ast-lines', 'ast-get_lines', 'non-ast', 'asm',
+    'pseudo_c'.
+
+    il='asm' renders the disassembly of each basic block in address order. il='pseudo_c' renders the Pseudo C
+    language representation of the HLIL (ssa and render do not apply to it). HLIL with render='ast' renders the AST
     root (nested bodies, braces, indentation) via root.lines, then root.get_lines(); otherwise, and for MLIL/LLIL,
     the flat instruction loop is used (render_used 'non-ast')."""
     lvl = str(il or 'hlil').strip().lower()
     if lvl in ('asm', 'disasm', 'disassembly'):
         return _asm_lines(bv, func), 'asm'
+    if lvl == 'pseudo_c':
+        return _pseudo_c_lines(func, generate), 'pseudo_c'
     lvl = _norm_level(lvl)
     ilf = il_of(func, lvl, ssa, generate)
     start = getattr(func, 'start', 0)
@@ -981,9 +1024,15 @@ def _fmt_line(a, t):
 # IL location helpers
 # ---------------------------------------------------------------------------------------------------------------
 
-def mlil_at(func, va, ssa=False, generate=True):
+def mlil_at(func, va, ssa=False, generate=True, meta=None):
     """MLIL (or MLIL-SSA) STATEMENTS at va: get_llils_at -> .mlils/.mlil -> (ssa_form) -> statement, deduplicated
-    by expr_index, ordered by instruction index. Falls back to a scan of the IL statements whose address is va."""
+    by expr_index, ordered by instruction index.
+
+    The LLIL at va can also map to MLIL statements at OTHER addresses (for example the statements that consume the
+    outputs of a call), so only the mapped statements whose own address is va are returned ('address'). When none
+    has that address, the IL statements at va are looked up by a scan ('address' as well). When there are none
+    either, the mapped statements at other addresses are returned ('indirect'), else [] ('none'). When meta is a
+    dict, meta['mapping'] is set to that label."""
     il = il_of(func, 'mlil', ssa, generate)
     found = {}
     try:
@@ -1010,24 +1059,40 @@ def mlil_at(func, va, ssa=False, generate=True):
                 found[int(st.expr_index)] = st
             except Exception:
                 continue
-    if not found:
+    here = {k: st for k, st in found.items() if _addr_of(st) == va}
+    mapping = 'address'
+    if not here:
         try:
             for ins in il.instructions:
                 if _addr_of(ins) == va:
-                    found[int(ins.expr_index)] = ins
+                    here[int(ins.expr_index)] = ins
         except Exception:
             pass
+    if not here:
+        here = found
+        mapping = 'indirect' if found else 'none'
+    if isinstance(meta, dict):
+        meta['mapping'] = mapping
 
     def _k(i):
         try:
             return (int(i.instr_index), int(i.expr_index))
         except Exception:
             return (0, 0)
-    return sorted(found.values(), key=_k)
+    return sorted(here.values(), key=_k)
 
 
-def mlil_ssa_at(func, va, generate=True):
-    return mlil_at(func, va, True, generate)
+def mlil_ssa_at(func, va, generate=True, meta=None):
+    return mlil_at(func, va, True, generate, meta)
+
+
+def _mapping_warn(c, meta, va, stmts):
+    """One warning on c when mlil_at answered with statements of other addresses (meta['mapping'] 'indirect')."""
+    if c is None or not isinstance(meta, dict) or meta.get('mapping') != 'indirect':
+        return
+    where = sorted({_hx(_addr_of(s)) or '?' for s in stmts})
+    c.warn('mapping=indirect: no MLIL statement has address %s; the statement(s) used are those Binary Ninja maps '
+           'from the LLIL at that address, at %s' % (_hx(va), _clip(', '.join(where), 120)))
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1537,7 +1602,7 @@ def server_info(ops, bv, p):
         'batch_max_items': BATCH_MAX_ITEMS,
         'max_result_bytes': MAX_RESULT_BYTES,
         'scan_time_budget_s': _scan_budget(),
-        'il_levels': list(_IL_LEVELS) + ['asm'],
+        'il_levels': list(_IL_LEVELS) + ['asm', 'pseudo_c'],
         'sink_presets': sorted(SINK_PRESETS),
         'dataflow_options': sorted(set(_DFQ_ALIASES.values())),
         'bn_core_version': _bn_version(),
@@ -1629,8 +1694,8 @@ def decompile(ops, bv, p):
     c = _Ctx(p, 60)
     f = resolve_function_strict(bv, c.req('function'))
     il = c.s('il', 'hlil').strip().lower() or 'hlil'
-    if il not in ('hlil', 'mlil', 'llil', 'asm', 'disasm'):
-        raise _bad('il must be one of hlil, mlil, llil, asm (got %r)' % _clip(il, 30))
+    if il not in ('hlil', 'mlil', 'llil', 'asm', 'disasm', 'pseudo_c'):
+        raise _bad('il must be one of hlil, mlil, llil, asm, pseudo_c (got %r)' % _clip(il, 30))
     ssa = c.b('ssa', False)
     render = c.s('render', 'ast').strip().lower() or 'ast'
     if render not in ('ast', 'legacy', 'non-ast', 'flat'):
@@ -1639,6 +1704,8 @@ def decompile(ops, bv, p):
     off = c.i('line_offset', 0, 0, 10 ** 9)
     max_lines = c.i('max_lines', 400, 1, 50000)
     max_chars = c.i('max_chars', 60000, 200, 1800000)
+    if ssa and il == 'pseudo_c':
+        c.warn('ssa ignored: il=pseudo_c renders the non-SSA HLIL (for HLIL SSA use il=hlil with ssa=1)')
     lines, used = render_function_lines(bv, f, il, ssa, 'ast' if render == 'ast' else 'non-ast', generate)
     total = len(lines)
     picked = []
@@ -1657,11 +1724,14 @@ def decompile(ops, bv, p):
     nxt = i if i < total else None
     if off > total:
         c.warn('line_offset %d is past the end (%d lines)' % (off, total))
-    return c.out({
+    res = {
         'function': _fref(f), 'sym': sym(bv, f.start, f), 'il': 'asm' if il in ('asm', 'disasm') else il,
-        'ssa': bool(ssa) and il not in ('asm', 'disasm'), 'render_used': used, 'total_lines': total,
+        'ssa': bool(ssa) and il not in ('asm', 'disasm', 'pseudo_c'), 'render_used': used, 'total_lines': total,
         'line_offset': off, 'returned_lines': len(picked), 'next_line_offset': nxt, 'text': '\n'.join(picked),
-    }, truncated=nxt is not None, next_offset=nxt)
+    }
+    if il == 'pseudo_c':
+        res['note'] = _PSEUDO_C_NOTE
+    return c.out(res, truncated=nxt is not None, next_offset=nxt)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1929,10 +1999,16 @@ def _stmt_text(ins):
 
 
 def il_search(ops, bv, p):
+    """IL search of one function, or of every function in start order (from_function / max_functions bound a
+    whole-binary scan). generate (default on) builds missing IL, so the result does not depend on what was decompiled
+    before; generate=0 searches only already-available IL. result.coverage states what was searched: complete is
+    false for every gap (time-budget, max_functions, no-il, regex-window) and for a page that filled before the end,
+    with resume_from_function to continue. A whole-binary scan that searched no function at all is
+    NO_FUNCTIONS_SCANNED (422), never an empty match list."""
     c = _Ctx(p, 90)
     lvl, ssa = _parse_il_level(c.s('il', 'mlil'))
     prefix = lvl.upper() + '_'
-    generate = c.b('generate', False)
+    generate = c.b('generate', True)
     ops_f = set()
     for tok in [x.strip() for x in c.s('operation', '').split(',') if x.strip()]:
         t = tok.upper()
@@ -2006,14 +2082,13 @@ def il_search(ops, bv, p):
     if len(funcs) > max_functions:
         funcs = funcs[:max_functions]
         scope_cut = True
-        c.warn('max_functions=%d reached: only the first %d of %d functions (by start) were scanned; continue '
-               'with from_function=%s' % (max_functions, max_functions, total_funcs, _hx(funcs[-1].start)))
     need = offset + limit + 1
     names = {}
     matches = []
     skipped = []
     scanned = 0
     stop = False
+    page_full = False
     resume_from = None
     partial = None
     rx_tail_count = 0
@@ -2099,6 +2174,7 @@ def il_search(ops, bv, p):
                     })
                     if len(matches) >= need:
                         stop = True
+                        page_full = True
                         break
                 if stop:
                     break
@@ -2140,19 +2216,51 @@ def il_search(ops, bv, p):
     page = matches[offset:offset + limit]
     more = len(matches) > offset + limit
     nxt = offset + limit if more else None
-    timed_out = resume_from is not None
-    gap = timed_out or partial is not None or rx_tail_count > 0
+    il_name = lvl + ('_ssa' if ssa else '')
+    gaps = []
+    if resume_from is not None or partial is not None:
+        gaps.append('time-budget')
+    if scope_cut and not stop:
+        # the scan reached the end of the max_functions window: the next call starts after its last function
+        gaps.append('max_functions')
+        resume_from = _hx(int(funcs[-1].start))
+        c.warn('max_functions=%d: searched only the first %d of %d function(s) in scope (by start address); '
+               'continue with from_function=%s' % (max_functions, len(funcs), total_funcs, resume_from))
+    if skipped:
+        gaps.append('no-il')
+    if rx_tail_count:
+        gaps.append('regex-window')
+    not_reached = max(0, total_funcs - scanned - len(skipped))
+    coverage = {
+        'complete': not gaps and not page_full, 'gaps': gaps, 'page_full': page_full,
+        'functions_in_scope': total_funcs, 'functions_searched': scanned, 'functions_skipped_no_il': len(skipped),
+        'functions_not_reached': not_reached,
+        'ratio': round(scanned / float(total_funcs), 4) if total_funcs else 1.0,
+        'generate': generate, 'resume_from_function': resume_from,
+    }
+    if not fn_param and scanned == 0 and skipped:
+        raise _api('NO_FUNCTIONS_SCANNED', 'NO_FUNCTIONS_SCANNED: no function was searched, because all %d '
+                   'function(s) reached lack %s IL (generate=%d); an empty match list would mean nothing. %s'
+                   % (len(skipped), il_name, int(generate),
+                      'Pass generate=1.' if not generate else 'See bn_function_status of the listed functions.'),
+                   422, {'coverage': coverage, 'skipped_no_il': skipped[:20]})
+    if gaps:
+        tail = ('; continue with from_function=%s' % resume_from) if resume_from else ''
+        c.warnings.insert(0, _clip('INCOMPLETE SCAN (%s): %d of %d function(s) in scope searched, %d without %s IL, '
+                                   '%d not reached%s; a missing match is NOT evidence of absence'
+                                   % (', '.join(gaps), scanned, total_funcs, len(skipped), il_name, not_reached,
+                                      tail), 300))
     return c.out({
-        'il': lvl + ('_ssa' if ssa else ''), 'generate': generate, 'matches': page,
+        'coverage': coverage, 'il': il_name, 'generate': generate, 'matches': page,
         'scan': {'functions_total': total_funcs, 'functions_scanned': scanned, 'skipped_no_il_count': len(skipped),
-                 'skipped_no_il': skipped[:200], 'complete': not (scope_cut or gap),
+                 'skipped_no_il': skipped[:20], 'complete': coverage['complete'],
                  'resume_from_function': resume_from, 'partial_function': partial,
                  'regex_window_chars': rx_window, 'regex_unsearched_tail_count': rx_tail_count,
                  'regex_unsearched_tail': rx_tail},
         'note': None if not skipped or generate else (
-            '%d function(s) had no %s yet and were skipped (listed); pass generate=1 to build their IL'
-            % (len(skipped), lvl)),
-    }, truncated=more or scope_cut or gap, next_offset=nxt)
+            '%d function(s) had no %s yet and were skipped (the first 20 are listed); pass generate=1 to build '
+            'their IL' % (len(skipped), lvl)),
+    }, truncated=more or bool(gaps), next_offset=nxt)
 
 
 def _find_vars_by_name(func, ssa_il, name):
@@ -2214,7 +2322,10 @@ def _ssa_target(c, bv, mode):
     if version < 0 and at:
         va = parse_va(bv, at)
         reads, writes = set(), set()
-        for st in mlil_ssa_at(f, va):
+        meta = {}
+        at_stmts = mlil_ssa_at(f, va, meta=meta)
+        _mapping_warn(c, meta, va, at_stmts)
+        for st in at_stmts:
             for sv in (getattr(st, 'vars_read', None) or []):
                 if hasattr(sv, 'version') and _vkey(sv.var) == _vkey(var):
                     reads.add(int(sv.version))
@@ -2300,16 +2411,67 @@ def ssa_uses(ops, bv, p):
     return c.out({'function': _fref(f), 'versions': out}, truncated=cut)
 
 
-def _call_at(bv, f, va, ssa=True):
-    stmts = mlil_at(f, va, ssa, True)
+def _site_pick(c):
+    """The call-site selectors of a verb: (instr_index, callee); -1 and '' mean not given. instr_index is echoed in
+    limits only when it was given."""
+    ix = c.i('instr_index', -1, -1, 10 ** 7, strict=True)
+    if ix < 0:
+        c.limits.pop('instr_index', None)
+    return ix, c.s('callee', '').strip()
+
+
+def _call_cand(bv, s):
+    """An AMBIGUOUS / BAD_ARGUMENT candidate for one call statement: its own address, instr_index and callee."""
+    a = _addr_of(s)
+    return {'name': _text(s, 120), 'start': _hx(a) if a is not None else None,
+            'instr_index': getattr(s, 'instr_index', None), 'callee': _callee_name(bv, s)[1]}
+
+
+def _callee_is(bv, s, callee):
+    """True when call statement s calls `callee`: 0x<address> / 0n<decimal> is compared with the constant
+    destination, anything else with the callee name (import prefixes, module! and @N suffixes ignored)."""
+    want = _parse_num(callee, 'callee address')
+    a, nm = _callee_name(bv, s)
+    if want is not None:
+        return a == want
+    return bool(nm) and bool(_name_variants(nm) & _name_variants(callee))
+
+
+def _call_at(bv, f, va, ssa=True, c=None, instr_index=-1, callee='', prefer_indirect=False):
+    """The single MLIL (or MLIL-SSA) call statement at va.
+
+    instr_index (>= 0) and callee (a name or 0x<address>) narrow the calls at va; prefer_indirect keeps only the calls
+    whose destination is not a constant, when there is at least one. No call at va, or none left after narrowing:
+    BAD_ARGUMENT (the latter with the call candidates). More than one left: AmbiguousError whose candidates carry
+    their own address, instr_index and callee, so the caller can re-ask with instr_index= or callee=."""
+    meta = {}
+    stmts = mlil_at(f, va, ssa, True, meta)
     calls = [s for s in stmts if _is_call(s)]
+    where = 'at %s in %s@%s' % (_hx(va), f.name, _hx(f.start))
     if not calls:
-        raise _bad('no MLIL%s call statement at %s in %s@%s (statements there: %s)'
-                   % ('-SSA' if ssa else '', _hx(va), f.name, _hx(f.start),
-                      '; '.join(_text(s, 80) for s in stmts[:4]) or 'none'))
-    if len(calls) > 1:
-        raise rc.AmbiguousError('call at', _hx(va), [{'name': _text(s, 120), 'start': _hx(va)} for s in calls])
-    return calls[0]
+        raise _bad('no MLIL%s call statement %s (statements there: %s)'
+                   % ('-SSA' if ssa else '', where, '; '.join(_text(s, 80) for s in stmts[:4]) or 'none'))
+    left = calls
+    if prefer_indirect:
+        left = [s for s in left if _dest_addr(s) is None] or left
+    if instr_index >= 0:
+        left = [s for s in left if getattr(s, 'instr_index', None) == instr_index]
+    if callee:
+        left = [s for s in left if _callee_is(bv, s, callee)]
+    if not left:
+        given = []
+        if instr_index >= 0:
+            given.append('instr_index=%d' % instr_index)
+        if callee:
+            given.append('callee=%s' % _clip(callee, 80))
+        raise _bad('no MLIL%s call statement %s matches %s (calls there: %s)'
+                   % ('-SSA' if ssa else '', where, ' '.join(given),
+                      '; '.join('#%s %s' % (getattr(s, 'instr_index', '?'), _text(s, 80)) for s in calls[:4])),
+                   {'candidates': [_call_cand(bv, s) for s in calls[:50]]})
+    if len(left) > 1:
+        raise rc.AmbiguousError('call at', _hx(va), [_call_cand(bv, s) for s in left])
+    _mapping_warn(c, meta, va, left)
+    return left[0]
 
 
 def _classify_leaf(bv, node):
@@ -2323,15 +2485,17 @@ def _classify_leaf(bv, node):
 
 
 def backward_slice(ops, bv, p):
-    """MLIL-SSA backward slice of one call argument (worklist; phi; one syntactic memory hop)."""
+    """MLIL-SSA backward slice of one call argument (worklist; phi; one syntactic memory hop). instr_index / callee
+    pick one call when several MLIL calls sit at call_site."""
     c = _Ctx(p, 30)
     va = parse_va(bv, c.req('call_site'))
     argi = c.i('arg_index', 0, 0, 1024, strict=True)
     f = _func_for_va(bv, va, c.s('function', ''))
     max_depth = c.i('max_depth', 24, 1, 64)
     max_nodes = c.i('max_nodes', 200, 1, 2000)
+    pick_ix, pick_callee = _site_pick(c)
     ssa_il = il_of(f, 'mlil', True, True)
-    call = _call_at(bv, f, va, True)
+    call = _call_at(bv, f, va, True, c, pick_ix, pick_callee)
     try:
         params = list(call.params)
     except Exception:
@@ -2547,7 +2711,9 @@ def possible_values(ops, bv, p):
     varname = c.s('var', '').strip()
     if operand and varname:
         raise _bad('give operand OR var, not both')
-    stmts = mlil_ssa_at(f, va)
+    meta = {}
+    stmts = mlil_ssa_at(f, va, meta=meta)
+    _mapping_warn(c, meta, va, stmts)
     if not stmts:
         raise rc.NotFoundError('MLIL-SSA statement at', _hx(va), ['no MLIL statement maps to this address; try the '
                                                                    'call/branch instruction address'])
@@ -2632,7 +2798,9 @@ def branch_dependence(ops, bv, p):
     va = parse_va(bv, c.req('va'))
     f = _func_for_va(bv, va, c.s('function', ''))
     mil = il_of(f, 'mlil', False, True)
-    stmts = mlil_at(f, va, False, True)
+    meta = {}
+    stmts = mlil_at(f, va, False, True, meta)
+    _mapping_warn(c, meta, va, stmts)
     if not stmts:
         raise rc.NotFoundError('MLIL statement at', _hx(va), None)
     out = []
@@ -3071,12 +3239,14 @@ def _classify_checks(outs, checks, flows):
 
 
 def return_check(ops, bv, p):
-    """Is the result of the call at call_site checked, and how?"""
+    """Is the result of the call at call_site checked, and how? instr_index / callee pick one call when several MLIL
+    calls sit at call_site."""
     c = _Ctx(p, 20)
     va = parse_va(bv, c.req('call_site'))
     f = _func_for_va(bv, va, c.s('function', ''))
+    pick_ix, pick_callee = _site_pick(c)
     ssa_il = il_of(f, 'mlil', True, True)
-    call = _call_at(bv, f, va, True)
+    call = _call_at(bv, f, va, True, c, pick_ix, pick_callee)
     a, nm = _callee_name(bv, call)
     try:
         outs = [sv for sv in list(call.output) if hasattr(sv, 'version')]
@@ -4419,9 +4589,11 @@ def resolve_dispatch(ops, bv, p):
     'unresolved-indirect' -- by running Binary Ninja value-set analysis on the call destination expression (with
     FromAddressesInLookupTableQueryOption on by default, which is how BN resolves a jump/dispatch table), plus the
     candidate index/opnum operand (the SSA vars the destination reads). With call_site it resolves exactly that
-    site (direct or indirect); without, every unresolved-indirect call site in the function. This is the capability
-    that lets callgraph / handler_slice / backward_slice stop dead-ending at an unresolved indirect edge. The
-    target set is a LEAD, not a proof: an undetermined destination yields no targets."""
+    site (direct or indirect; instr_index / callee pick one call when several sit there); without, every
+    unresolved-indirect call site in the function, using the indirect call when an address also maps to direct ones.
+    A site that cannot be examined is listed in skipped_sites with the reason, never dropped silently. This is the
+    capability that lets callgraph / handler_slice / backward_slice stop dead-ending at an unresolved indirect edge.
+    The target set is a LEAD, not a proof: an undetermined destination yields no targets."""
     c = _Ctx(p, 30)
     f = resolve_function_strict(bv, c.req('function'))
     max_targets = c.i('max_targets', 64, 1, 4096)
@@ -4446,7 +4618,9 @@ def resolve_dispatch(ops, bv, p):
         for e in _edges(bv, f, cache):
             if e['prov'] == 'unresolved-indirect':
                 sites.append((e['site'], False))
+    pick_ix, pick_callee = _site_pick(c)
     rows = []
+    skipped = []
     truncated = False
     for (va, forced) in sites:
         if c.expired():
@@ -4454,11 +4628,18 @@ def resolve_dispatch(ops, bv, p):
             c.warn('time-budget: dispatch resolution stopped at %s' % _hx(va))
             break
         try:
-            call = _call_at(bv, f, va, True)
-        except rc.ApiError:
+            if forced:
+                call = _call_at(bv, f, va, True, c, pick_ix, pick_callee)
+            else:
+                call = _call_at(bv, f, va, True, c, prefer_indirect=True)
+        except rc.ApiError as e:
             if forced:
                 raise
-            continue                          # an auto indirect site that is a jump, not a call: skip quietly
+            skipped.append({'site': _hx(va), 'sym': sym(bv, va, f),
+                            'kind': 'jump' if _is_call_insn(f, va) is False else 'call',
+                            'error_code': getattr(e, 'code', 'INTERNAL'),
+                            'reason': _clip(getattr(e, 'message', str(e)), 240)})
+            continue
         dest = getattr(call, 'dest', None)
         const_a = _dest_addr(call)
         method = None
@@ -4498,14 +4679,21 @@ def resolve_dispatch(ops, bv, p):
                      'dest': _text(dest, 160) if dest is not None else None, 'method': method,
                      'resolved_count': len(tgt_rows), 'targets': tgt_rows, 'index_candidates': index_candidates,
                      'value_set': pvs_json})
+    if skipped:
+        c.warn('%d of %d unresolved-indirect site(s) have no single indirect MLIL call statement and were NOT '
+               'resolved (see skipped_sites): an empty resolved list does not mean there is no dispatch'
+               % (len(skipped), len(sites)))
     return c.out({
-        'function': _fref(f), 'options_used': opt_names, 'sites_examined': len(rows), 'resolved': rows,
+        'function': _fref(f), 'options_used': opt_names, 'sites_found': len(sites),
+        'sites_examined': len(rows) + len(skipped), 'sites_skipped': len(skipped),
+        'sites_resolved': sum(1 for r in rows if r['resolved_count']), 'skipped_sites': skipped[:200],
+        'resolved': rows,
         'note': 'resolves unresolved-indirect call sites (or the given call_site) to concrete targets by value-set '
                 'on the destination expression; feed a target_va back into bn_callees / bn_handler_slice to '
                 'continue a dead-ended call graph',
         'caveat': 'a value-set target set is a LEAD, not a proof: an undetermined destination yields no '
                   'targets, and a resolved set reflects only what BN dataflow could bound on the static CFG',
-    }, truncated=truncated)
+    }, truncated=truncated or len(skipped) > 200)
 
 
 # NDR / MIDL format-character codes and the -Oif PARAM_ATTRIBUTES bit layout. [DOC/RE] verified 2026-10 against
@@ -4674,13 +4862,15 @@ def interproc_slice(ops, bv, p):
     caller site, recursively to max_hops, rolling up caller-side gates per frame. A NEW verb -- it CALLS
     backward_slice / _callers_of / the gate detection unchanged and leaves their behaviour byte-for-byte intact.
     Read-only; a LEAD: every caller edge is followed (context-insensitive), so a source may come from a
-    path that cannot reach the seed."""
+    path that cannot reach the seed. instr_index / callee pick the SEED call only; a frame that failed carries its
+    error_code (and the candidates of an AMBIGUOUS call), a frame whose slice warned carries those warnings."""
     c = _Ctx(p, 60)
     seed_site = parse_va(bv, c.req('call_site'))
     seed_arg = c.i('arg_index', 0, 0, 1024, strict=True)
     fn_param = c.s('function', '')
     max_hops = c.i('max_hops', 2, 1, 6)
     max_frames = c.i('max_frames', 24, 1, 200)
+    pick_ix, pick_callee = _site_pick(c)
     gates = set()
     graw = [x.strip() for x in c.s('gate', '').split(',') if x.strip()]
     for g in (graw or list(_DEFAULT_GATES)):
@@ -4708,13 +4898,22 @@ def interproc_slice(ops, bv, p):
             continue
         seen.add(key)
         fid = len(frames)
+        bp = {'call_site': _hx(site), 'arg_index': argi, 'function': fspec or ''}
+        if parent is None:
+            if pick_ix >= 0:
+                bp['instr_index'] = pick_ix
+            if pick_callee:
+                bp['callee'] = pick_callee
         try:
-            bs = backward_slice(ops, bv, {'call_site': _hx(site), 'arg_index': argi, 'function': fspec or ''})
+            bs = backward_slice(ops, bv, bp)
             res = bs.get('result') if isinstance(bs, dict) else None
         except rc.ApiError as e:
-            frames.append({'id': fid, 'parent': parent, 'depth': depth, 'call_site': _hx(site), 'arg_index': argi,
-                           'error': _clip(getattr(e, 'message', str(e)), 200),
-                           'error_code': getattr(e, 'code', 'INTERNAL')})
+            row = {'id': fid, 'parent': parent, 'depth': depth, 'call_site': _hx(site), 'arg_index': argi,
+                   'error': _clip(getattr(e, 'message', str(e)), 200), 'error_code': getattr(e, 'code', 'INTERNAL')}
+            cands = (getattr(e, 'extra', None) or {}).get('candidates')
+            if cands:
+                row['candidates'] = list(cands)[:10]
+            frames.append(row)
             continue
         if res is None:
             continue
@@ -4722,10 +4921,13 @@ def interproc_slice(ops, bv, p):
         fname = (fref or {}).get('name')
         if fname and fname not in chain:
             chain.append(fname)
-        frames.append({'id': fid, 'parent': parent, 'depth': depth, 'function': fref,
-                       'call_site': res.get('call_site'), 'arg_index': argi, 'sources': res.get('sources', []),
-                       'blind_spots': res.get('blind_spots', []),
-                       'gates': _frame_gates(bv, fref, site, gates, cache)})
+        frame = {'id': fid, 'parent': parent, 'depth': depth, 'function': fref,
+                 'call_site': res.get('call_site'), 'arg_index': argi, 'sources': res.get('sources', []),
+                 'blind_spots': res.get('blind_spots', []),
+                 'gates': _frame_gates(bv, fref, site, gates, cache)}
+        if bs.get('warnings'):
+            frame['warnings'] = list(bs['warnings'])
+        frames.append(frame)
         if depth + 1 > max_hops:
             continue
         param_sources = [s for s in (res.get('sources') or [])
@@ -4797,7 +4999,7 @@ def error_envelope(verb, e):
             env['available'] = _jsonable(list(avail)[:50])
         except Exception:
             pass
-    for k in ('function_status', 'complexity', 'max_complexity', 'bytes', 'max_bytes'):
+    for k in ('function_status', 'complexity', 'max_complexity', 'bytes', 'max_bytes', 'coverage', 'skipped_no_il'):
         if k in extra:
             env[k] = _jsonable(extra[k])
     return env
