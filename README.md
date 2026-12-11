@@ -604,6 +604,8 @@ Other repositories by the same author:
   in one clone (git submodules), with a guide to which tool fits which task.
 - [windbg-hyperv-mcp](https://github.com/y637F9QQ2x/windbg-hyperv-mcp): an MCP server for Windows kernel and
   user-mode debugging of one Hyper-V guest.
+- [ntscope-mcp](https://github.com/y637F9QQ2x/ntscope-mcp): a read-only MCP server that reports the live NT state
+  of one Windows guest (processes, tokens, handles, objects, pipes, ALPC, services, AccessCheck) to an agent.
 - [hyperv-lpe-lab](https://github.com/y637F9QQ2x/hyperv-lpe-lab): PowerShell scripts for a headless Hyper-V lab,
   with VM control that needs no elevation and guest commands over SSH as an administrator or as a standard user.
 - [win-agent-probes](https://github.com/y637F9QQ2x/win-agent-probes): PowerShell probes for Windows security
