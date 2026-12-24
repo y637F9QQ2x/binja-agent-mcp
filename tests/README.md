@@ -41,7 +41,7 @@ Run on 2026-11-29 on Windows 11 with Python 3.14.6, mcp 1.27.2, requests 2.34.2,
 | Configuration | Result |
 |---|---|
 | without `BN_MCP_TEST_BASELINE` | `Ran 239 tests ... OK (skipped=9)`: the six backward-compatibility tests and the upstream measurement are skipped as well |
-| `BN_MCP_TEST_BASELINE` set | not run again after the last changes (the bind policy, the token file, the `claude mcp add` command, the plugin switches, the call-site selection, the `bn_il_search` coverage, the tool parameters added for parity, the autostart setting, the installer's `--client` and `--claude-code` and the bridge's hint for a server that does not answer); the run before them gave `Ran 210 tests ... OK (skipped=2)`. The CI workflow runs this configuration. |
+| `BN_MCP_TEST_BASELINE` set | not run locally for the current code; the last local run gave `Ran 210 tests ... OK (skipped=2)`. The CI workflow runs this configuration on every push. |
 
 Two tests are skipped in every configuration here: `VenvRerun` re-runs the bridge tests under `<plugin>/.venv` and
 runs only when the current Python cannot import `mcp`, and `test_two_real_files_that_differ_only_by_case` needs a

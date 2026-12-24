@@ -371,8 +371,8 @@ definitions. A test (`test_toolsets.py`) fails when this table no longer matches
 | `full` | 86 | 37,297 | 9,300 | every tool, including the overlapping pairs below |
 
 For comparison, measured with the same script: the bridge of upstream v1.1.0 registers 53 tools in 22,122
-characters, and the bridge of the earlier release of this code (`binja-mcp-advanced`) registered 92 tools in
-64,143 characters. The bridge also sends a 432-character server instruction once per session (in the MCP
+characters, and the bridge of an earlier, withdrawn release of this code registered 92 tools in 64,143
+characters. The bridge also sends a 432-character server instruction once per session (in the MCP
 `initialize` result).
 
 Three changes keep the definitions small: no `outputSchema` (the bridge registers every tool with unstructured

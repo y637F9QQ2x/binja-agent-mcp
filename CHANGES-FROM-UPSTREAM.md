@@ -135,7 +135,8 @@ v1.1.0 and compare its files with `binja_agent_mcp/` (with line endings normaliz
 
 ## Moving from the earlier release of this code
 
-The modifications were first published on 2026-10-30 as `binja-mcp-advanced`. For a user of that release:
+The modifications were first published on 2026-10-30 in an earlier repository that has since been withdrawn. For a
+user of that release:
 
 - the server and bridge contract is now `binja-agent-mcp/1`; the `/status` key `fork_version` is now `version`,
   and the `_binary` key `stock_modified` is now `modified`;
