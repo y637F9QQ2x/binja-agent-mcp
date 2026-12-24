@@ -34,7 +34,7 @@ def _long_and_caller(view):
 
 
 def _indirect_dispatch(view):
-    """extra builder: a function 'dispatcher' with ONE indirect call whose destination value-set resolves to
+    """extra builder: a function 'dispatcher' with one indirect call whose destination value-set resolves to
     {helper, leaf} (so resolve_dispatch's value-set path can be exercised offline). The call instruction has no
     static target (target=None), so _edges classifies the site unresolved-indirect; the MLIL-SSA call destination
     is a variable carrying an InSetOfValues PossibleValueSet."""
@@ -92,7 +92,7 @@ def _direct_call(fb, addr, target, text, params, output=()):
 
 
 def _with_llil_mapping(fb, func, table):
-    """Replace func.get_llils_at (this instance only): an address in `table` maps to the NON-SSA MLIL statements
+    """Replace func.get_llils_at (this instance only): an address in `table` maps to the non-SSA MLIL statements
     whose indexes table[address] lists, wherever those statements are. Binary Ninja's LowLevelILInstruction.mlils can
     return statements of other addresses this way; the fake's own get_llils_at returns only those at the address."""
     plain = func.get_llils_at
@@ -179,7 +179,7 @@ def _mixed_indirect(view):
 
 
 class _LiveStringRef(object):
-    """A StringReference whose value reads the view's CURRENT bytes, as the real Binary Ninja API does
+    """A StringReference whose value reads the view's current bytes, as the real Binary Ninja API does
     (binaryninja/binaryview.py, class StringReference: value = view.read(start, length).decode(...)). The fake's own
     StringReference holds a static value, so without this a patched string could never reach a pack in a test."""
 
@@ -215,10 +215,10 @@ def _live_strings(view):
 
 
 def _script_analysis_state(view):
-    """Make this view's analysis_state change WHILE a pack is being built. Returns a controller; ctl.arm(before,
+    """Make this view's analysis_state change while a pack is being built. Returns a controller; ctl.arm(before,
     after) (AnalysisState names) makes the view report `before` until its next HLIL render (the fake's Function.hlil
-    calls view._tick()) and `after` from then on. ctl.arm(before, after, back) scripts a TRANSIENT change instead:
-    `after` holds from the first HLIL render until the next READ of the state, which still returns `after` and then
+    calls view._tick()) and `after` from then on. ctl.arm(before, after, back) scripts a transient change instead:
+    `after` holds from the first HLIL render until the next read of the state, which still returns `after` and then
     switches the view to `back` (analysis that started and finished inside one pack, seen by exactly one sample).
     ctl.flipped / ctl.flipped_back record that each change really happened (a test whose precondition never occurred
     must fail, not pass vacuously); ctl.reads lists the state name of every read.
@@ -422,7 +422,7 @@ class GraphAndSearchTests(_ExpertBase):
         self.assertGreater(self.fb.TRAVERSE_CALLS[0], before)
         ms = out['result']['matches']
         self.assertEqual([(x['op'], x['va']) for x in ms], [('MLIL_CONST', '0x140001304')])
-        # il defaults to mlil, the NON-SSA form (as in Binary Ninja, Function.mlil is non-SSA): no '#<version>'
+        # il defaults to mlil, the non-SSA form (as in Binary Ninja, Function.mlil is non-SSA): no '#<version>'
         self.assertIn('y = 0x10', ms[0]['statement'])                   # a nested node: only reachable by traverse
         out = self.call('il_search', function='slice_target', il='mlil_ssa', constant='0x10')
         ms = out['result']['matches']
@@ -550,7 +550,7 @@ class DefUseAndCallGraphTests(_ExpertBase):
     def test_branch_dependence(self):
         r = self.call('branch_dependence', va='0x%x' % self.fb.SLICE_CALL)['result']
         deps = r['statements'][0]['dependences']
-        # branch_dependence is computed on the NON-SSA MLIL, whose keys index that function: the IF is non-SSA
+        # branch_dependence is computed on the non-SSA MLIL, whose keys index that function: the IF is non-SSA
         # statement 5 (SSA index 6 - the phi has no non-SSA counterpart), at slice_target+0x19
         self.assertEqual([(d['branch_instr_index'], d['dependence'], d['condition'], d['va']) for d in deps],
                          [(5, 'FalseBranchDependent', 'i u< 0x100', '0x140001319')])
@@ -693,7 +693,7 @@ class RenderAndPackTests(_ExpertBase):
         self.assertEqual(dirty['modified_bytes_in_slice'], 2)
         self.assertNotEqual(dirty['pack_sha256'], clean['pack_sha256'])
         # negative control: 'MyLogPrefix' is referenced by no function of the slice, so it is never rendered.
-        # Patched data that IS rendered is the next test.
+        # Patched data that is rendered is the next test.
         self.v.write(self.fb.A_STR_PREFIX, b'xx')
         self.assertEqual(self.pack()['modified_bytes_in_slice'], 2)
 
@@ -747,7 +747,7 @@ class RenderAndPackTests(_ExpertBase):
 
     def test_handler_slice_marks_a_pack_rendered_from_unfinished_analysis_incomplete(self):
         # A pack must never be rendered from unfinished analysis and look complete (bn_mcp_client writes a pack only
-        # when complete is true). The state is sampled DURING the pack, not only when the header is built.
+        # when complete is true). The state is sampled during the pack, not only when the header is built.
         stock = self.pack()
         self.assertTrue(stock['complete'])
         ctl = _script_analysis_state(self.v)
@@ -762,7 +762,7 @@ class RenderAndPackTests(_ExpertBase):
         r = self.pack()
         self.assertTrue(ctl.flipped, 'apparatus: no HLIL was rendered, so the analysis state never changed')
         self._assert_unfinished_analysis_flagged(r, 'IdleState', 'AnalyzeState')
-        # (c) TRANSIENT: idle at the start and at the end, re-analysis during the HLIL renders seen by one interior
+        # (c) transient: idle at the start and at the end, re-analysis during the HLIL renders seen by one interior
         #     sample only (the header sample); the start/end samples, and the HTTP echo built from them, miss it
         ctl.arm('IdleState', 'AnalyzeState', 'IdleState')
         r = self.pack()
@@ -802,12 +802,12 @@ class RenderAndPackTests(_ExpertBase):
         return run_pack, packs, srv
 
     def test_bn_mcp_client_refuses_a_pack_rendered_from_unfinished_analysis(self):
-        # End to end over the real HTTP server. Two INDEPENDENT guards keep a pack rendered from unfinished analysis
+        # End to end over the real HTTP server. Two independent guards keep a pack rendered from unfinished analysis
         # out of packs/: the _binary echo (bn_mcp_client requires analysis_state IdleState; the server samples it
         # when the answer is sent and, in the start-stamping http_server, also under the view lock just before the
-        # work) and handler_slice's complete flag (it samples the state DURING the pack). The test pins the safety
+        # work) and handler_slice's complete flag (it samples the state during the pack). The test pins the safety
         # property (nothing is written) and accepts either guard where both can see the change; it proves the
-        # complete flag separately over HTTP, and drives a TRANSIENT change that only the complete flag can see.
+        # complete flag separately over HTTP, and drives a transient change that only the complete flag can see.
         run_pack, packs, srv = self._client_fixture()
         o = run_pack('control.pack')                            # control: idle analysis -> the pack is written
         self.assertTrue(o['written'], o)
@@ -839,7 +839,7 @@ class RenderAndPackTests(_ExpertBase):
         self.assertTrue(res['sections_missing'] and str(res['sections_missing'][0]).startswith('ANALYSIS:'),
                         res['sections_missing'])
         self.assertEqual(r.json['_binary']['filename'], self.v.file.filename)
-        # (b) TRANSIENT: idle when the work starts and when the answer is sent, re-analysis during the HLIL renders.
+        # (b) transient: idle when the work starts and when the answer is sent, re-analysis during the HLIL renders.
         #     Every echo sample reads IdleState, so handler_slice's complete flag is the only guard: the client must
         #     refuse through it.
         ctl.arm('IdleState', 'AnalyzeState', 'IdleState')
@@ -859,10 +859,10 @@ class RenderAndPackTests(_ExpertBase):
         self.assertEqual(sorted(os.listdir(packs)), ['control.pack'])
 
     def test_handler_slice_fails_closed_on_a_raw_patch_outside_the_slice(self):
-        # A patch_bytes write the server recorded ANYWHERE in the view (here getinput, a function the pack of
+        # A patch_bytes write the server recorded anywhere in the view (here getinput, a function the pack of
         # main never renders) can shape what the pack renders (callees beyond depth/max_callees or dropped by
         # max_chars, jump tables, data), so the in-slice byte count cannot clear the view: modified_bytes_in_slice is
-        # None (never 0) and the pack is incomplete, with the reason FIRST in sections_missing. A plugin tree whose
+        # None (never 0) and the pack is incomplete, with the reason first in sections_missing. A plugin tree whose
         # expert_ops.py lacks this fail-closed rule fails here; never relax this test.
         stock = self.pack()
         self.assertEqual((stock['complete'], stock['modified_bytes_in_slice']), (True, 0))
@@ -910,7 +910,7 @@ class RenderAndPackTests(_ExpertBase):
         self.assertTrue(r['truncated'])
         self.assertEqual(r['sections_dropped'][0], 'CALLEE HLIL (longfn @ 0x140001700)')
         self.assertEqual(r['callees_omitted'], 1)
-        self.assertTrue(r['complete'])                    # only cutting the TARGET makes a pack incomplete
+        self.assertTrue(r['complete'])                    # only cutting the target makes a pack incomplete
         self.assertLessEqual(len(r['pack_text']), 4000)
         self.assertEqual(r['pack_text'].split('\n', 1)[0], '# BN-PACK v1')
         r = self.pack(v, function='longfn', max_chars='4000', disasm='0')

@@ -127,7 +127,7 @@ class ResolutionTests(_Base):
         self.assertResolves('late', self.late, self.id_late)
 
     def test_all_digits_is_an_internal_id_never_an_ordinal(self):
-        # '#1' is the first SORTED entry (early.dll, id 2); '1' is the internal id 1 (late.dll)
+        # '#1' is the first sorted entry (early.dll, id 2); '1' is the internal id 1 (late.dll)
         self.assertResolves('1', self.late, self.id_late)
         self.assertResolves('#1', self.early, self.id_early)
         with self.assertRaises(self.rc.NotFoundError) as cm:
@@ -254,7 +254,7 @@ class ScopingTests(_Base):
         ops.current_view = views[0]
         barrier = threading.Barrier(16)
         errors = []
-        done = []                                         # k is appended only after ALL of worker k's checks ran
+        done = []                                         # k is appended only after all of worker k's checks ran
 
         def worker(k):
             try:
@@ -277,11 +277,11 @@ class ScopingTests(_Base):
             except Exception as e:                       # pragma: no cover - reported below
                 errors.append('thread %d: %r' % (k, e))
 
-        # daemon=True: a deadlocked worker FAILS this test below instead of hanging interpreter exit after an OK
+        # daemon=True: a deadlocked worker fails this test below instead of hanging interpreter exit after an OK
         ts = [threading.Thread(target=worker, args=(k,), daemon=True) for k in range(16)]
         for t in ts:
             t.start()
-        deadline = time.monotonic() + 60.0                # ONE bound for the whole fleet, not 16 x 60 s
+        deadline = time.monotonic() + 60.0                # one bound for the whole fleet, not 16 x 60 s
         for t in ts:
             t.join(max(0.0, deadline - time.monotonic()))
         stuck = [k for k, t in enumerate(ts) if t.is_alive()]

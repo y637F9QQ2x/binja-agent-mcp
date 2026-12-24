@@ -7,9 +7,9 @@
 
 The baseline is a checkout of the upstream plugin at tag v1.1.0, named by BN_MCP_TEST_BASELINE (loaded by
 run_tests.baseline_modules() as 'bnmcp_base'; without it the baseline tests are skipped). Every legacy (method, path)
-pair is DISCOVERED from the baseline server source, so a route added to or removed from the table is noticed. Both
+pair is discovered from the baseline server source, so a route added to or removed from the table is noticed. Both
 servers get byte-identical fake views and the same request sequence; the plugin under test must answer every route
-with the same HTTP status and a JSON key set that is a SUPERSET of the baseline's.
+with the same HTTP status and a JSON key set that is a superset of the baseline's.
 """
 
 import os
@@ -154,7 +154,7 @@ class BackcompatTests(unittest.TestCase):
         new_v = self.view('new', 'foo.dll', 'A')
         old = self.started(base)
         new = self.started(self.m)
-        # register BEFORE selecting: the baseline's setter prunes unregistered views and would clear the selection
+        # register before selecting: the baseline's setter prunes unregistered views and would clear the selection
         old.ops.register_view(old_v)
         old.ops.current_view = old_v
         new.ops.register_view(new_v)
@@ -237,7 +237,7 @@ class BackcompatTests(unittest.TestCase):
         r = srv.get('/selectBinary', {'binary': 'bar.dll'})
         self.assertEqual(r.status, 200, r.raw[:300])
         self.assertEqual(r.json['status'], 'ok')
-        self.assertNotIn('_binary', r.json)              # /selectBinary is scope-exempt: `binary` is the TARGET
+        self.assertNotIn('_binary', r.json)              # /selectBinary is scope-exempt: `binary` is the target
         self.assertIs(srv.ops.global_view(), b)
         r = srv.get('/decompile', {'name': 'main'})
         self.assertEqual(r.status, 200)

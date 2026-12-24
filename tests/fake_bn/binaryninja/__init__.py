@@ -3,9 +3,9 @@
 # Copyright (C) 2026 Kazuma Matsumoto
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Not affiliated with or endorsed by Vector 35 Inc. This program comes with ABSOLUTELY NO WARRANTY.
-"""Offline FAKE of the `binaryninja` Python package (tests only; this is NOT Binary Ninja).
+"""Offline fake of the `binaryninja` Python package (tests only; this is not Binary Ninja).
 
-run_tests.py puts the directory that holds this package FIRST on sys.path, so the Binary Ninja MCP plugin's
+run_tests.py puts the directory that holds this package first on sys.path, so the Binary Ninja MCP plugin's
 `import binaryninja as bn` binds to this fake. The fake models only the API the plugin touches (see
 binaryview.py for the object model and enums.py for the enumerations); everything else is absent on purpose,
 so a plugin path that depends on an unmodelled member fails loudly in the tests instead of passing by accident.

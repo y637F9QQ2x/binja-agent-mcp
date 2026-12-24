@@ -30,7 +30,7 @@ from ..utils.number_utils import convert_number as util_convert_number
 
 # --- per-request binary scope + locking ----------------------------------------------------
 # Paths that are never scoped by `binary` and take no view lock or in-flight slot (for /selectBinary, `binary` stays
-# the selection TARGET). They read only the registry (file names), the platform list or the core version, or no
+# the selection target). They read only the registry (file names), the platform list or the core version, or no
 # Binary Ninja state at all. /status without `binary` is likewise unscoped, so health checks never queue behind
 # Binary Ninja work. The two load paths are the exception: they run bn.load, so in lock_mode 'global' they take the
 # global lock (_GLOBAL_LOCKED_UNSCOPED).
@@ -178,7 +178,7 @@ def _plugin_package():
 
 
 def module_status():
-    """Import status of the optional plugin modules, computed ONCE per process.
+    """Import status of the optional plugin modules, computed once per process.
 
     Returns {'imported': {expert_ops, request_context: bool},
              'errors': {module: message <= 200 chars}}.
@@ -401,7 +401,7 @@ class MCPRequestHandler(BaseHTTPRequestHandler):
           analysis_state while the view is live. When _dispatch stamped a start sample
           (analysis_state_at_start, taken under the lock just before the work), the
           response-time sample is added as analysis_state_at_end and `analysis_state` is
-          IdleState only if BOTH samples are IdleState (otherwise the non-IdleState one, the
+          IdleState only if both samples are IdleState (otherwise the non-IdleState one, the
           end sample first), so a result begun during analysis is never echoed as idle;
         * request warnings merged into `warnings`;
         * binary_defaulted / open_binaries when the global selection was used with
@@ -708,7 +708,7 @@ class MCPRequestHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _cap_lines(text, line_offset=0, max_lines=0, max_chars=0):
-        """Cut a text reply on a LINE boundary -> (text, meta).
+        """Cut a text reply on a line boundary -> (text, meta).
 
         meta = {total_lines, line_offset, returned_lines, truncated (always present),
         next_line_offset (None when nothing follows)}. With no offset and no caps the
@@ -860,7 +860,7 @@ class MCPRequestHandler(BaseHTTPRequestHandler):
         """A copy of the `_binary` echo `info` with analysis_state_at_start = its own analysis_state (never raises).
 
         _dispatch builds the echo (describe_view) under the request lock, right before `impl` runs, so its
-        analysis sample IS the start sample. A failed sample is 'unknown' (describe_view), never IdleState, so it
+        analysis sample is the start sample. A failed sample is 'unknown' (describe_view), never IdleState, so it
         can never vouch for an idle view. A non-dict `info` is returned unchanged.
         """
         if not isinstance(info, dict):
@@ -872,7 +872,7 @@ class MCPRequestHandler(BaseHTTPRequestHandler):
     @staticmethod
     def _locked_reader(ops, wait_s):
         """`read_locked` for ops.locate_binary: run fn under the request lock of a view (ops.view_lock), each
-        lock acquired within ONE shared budget of wait_s seconds from now (None: unbounded) -> fn(), or None
+        lock acquired within one shared budget of wait_s seconds from now (None: unbounded) -> fn(), or None
         when the lock was not acquired in time. Locks are taken one at a time, never nested."""
         deadline = None if wait_s is None else time.monotonic() + max(0.0, float(wait_s))
 
@@ -888,25 +888,25 @@ class MCPRequestHandler(BaseHTTPRequestHandler):
         return read
 
     def _dispatch(self, impl):
-        """Locate the request's binary, take its lock(s), THEN describe it, and run `impl` in a request scope.
+        """Locate the request's binary, take its lock(s), then describe it, and run `impl` in a request scope.
 
         * SCOPE_EXEMPT paths, and /status without `binary`: no slot, no scope, and no lock except for the load
           paths in lock_mode 'global' (_GLOBAL_LOCKED_UNSCOPED: they hold the global lock).
-        * Lock before any Binary Ninja read. Resolution only LOCATES the view (ops.locate_binary for
+        * Lock before any Binary Ninja read. Resolution only locates the view (ops.locate_binary for
           `binary`, else the global selection): registry facts (view ids, filenames, view classes) and, for
           a sha256 selector, the on-disk files' sha256. The `_binary` echo (ops.describe_view: the analysis
           state and, once per file session, the sha256 of the loaded bytes) is built only once the view
           lock (and, in 'per-view', the in-flight slot) is held. So in lock_mode 'global' the one lock
-          serializes ALL Binary Ninja work of a scoped request, and in 'per-view' the view's lock covers
+          serializes all Binary Ninja work of a scoped request, and in 'per-view' the view's lock covers
           all of it. A 409 AMBIGUOUS reads each candidate's start address under that candidate's lock (one
           shared lock_wait_s budget; a candidate not acquired in time is listed with start None).
         * With `binary`: strict resolution (409 AMBIGUOUS / 404 NOT_FOUND / 400 BAD_ARGUMENT), then the view
           lock (bounded by lock_wait_s -> 503 BUSY).
         * Without `binary` (legacy): the global selection (registered first when it is not), unbounded
           wait (upstream queueing); `binary_defaulted` is reported when more than one view is open.
-        * Lock ORDER: view lock first, then (lock_mode 'per-view' only) an in-flight slot. Once both are
+        * Lock order: view lock first, then (lock_mode 'per-view' only) an in-flight slot. Once both are
           held, the view id must still be registered, alive, not closing and hold the located view's file
-          session (ops.live_view), else 410 GONE; the request runs on the id's REGISTERED view.
+          session (ops.live_view), else 410 GONE; the request runs on the id's registered view.
         * The echo's analysis state is sampled under the lock just before `impl` runs
           (analysis_state_at_start); see _decorate_json for how it combines with the response-time sample.
         """

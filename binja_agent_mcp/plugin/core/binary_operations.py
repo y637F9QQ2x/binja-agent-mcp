@@ -26,7 +26,7 @@ import re
 
 
 # --- get_xrefs_to_* stability caps ------------------------------------------
-# The five get_xrefs_to_* handlers historically scanned EVERY function's HLIL
+# The five get_xrefs_to_* handlers historically scanned every function's HLIL
 # text across the whole binary (O(functions * instructions)). That pins a core
 # for minutes on large binaries (combase / chrome-class) and looks like a hang.
 # Above _XREF_SCAN_FUNC_THRESHOLD functions we skip the whole-binary textual
@@ -47,7 +47,7 @@ _XREF_NATIVE_MAX = 4000            # max_items passed to the indexed type-xref A
 #                                          another binary after one is opened or closed; accepted, not advertised)
 #   3. <64-hex sha256>                  -> view by on-disk sha256
 #   4. a unique 12-63 char hex prefix   -> view by sha256 prefix
-#   5. an ABSOLUTE path                 -> view by filename / original_filename
+#   5. an absolute path                 -> view by filename / original_filename
 #   6. a unique basename                -> view
 #   7. a unique stem (extension-less selectors only) -> view
 # Paths and names compare without case on Windows only (_norm_path, _name_key).
@@ -124,7 +124,7 @@ def _stem(name, win=None) -> str:
 # --- which paths a load may open ---------------------------------------------------
 # A path reaches bn_load_binary (and the legacy /load) from the agent, and the agent may be steered by text inside an
 # analyzed binary. On Windows, merely testing a UNC path (\\host\share\x) makes the SMB client connect to that host and
-# authenticate with the user's credentials (NTLM). So a load path is checked as a STRING before any file-system call:
+# authenticate with the user's credentials (NTLM). So a load path is checked as a string before any file-system call:
 # network and device paths are refused (403 POLICY) unless Binary Ninja runs with BN_MCP_ALLOW_NETWORK_PATHS=1
 # (device-namespace paths always). On Windows a local path also needs a drive letter on a drive that is not a network
 # drive, and its realpath (a junction or link) is checked again.
@@ -218,12 +218,12 @@ class BinaryOperations:
         self.config = config
         # ServerConfig (lock_mode, lock_wait_s, ...). None -> defaults ('global').
         self.server_config = server_config
-        # The GLOBAL selection (upstream "current view"). Request handlers read
+        # The global selection (upstream "current view"). Request handlers read
         # `_current_view` (a class-level property below) which returns the
         # request-scoped view when a request_context scope is active.
         self._global_view: Optional[bn.BinaryView] = None
         # Registry lock: guards every registry structure below. Held only for short
-        # bookkeeping; NEVER held across update_analysis, IL generation, hashing,
+        # bookkeeping; never held across update_analysis, IL generation, hashing,
         # bn.load or file close.
         self._reg_lock = threading.RLock()
         # Multi-binary support. _views_by_id holds weak references; what keeps a view registered is a strong
@@ -238,7 +238,7 @@ class BinaryOperations:
         self._pinned: dict = {}         # view_id -> strong ref (views open in a Binary Ninja UI tab)
         self._closing: set = set()      # view_ids being closed (requests get 410 GONE)
         self._view_locks: dict = {}     # view_id -> RLock (lock_mode 'per-view')
-        self._global_lock = threading.RLock()   # the ONE lock in lock_mode 'global'
+        self._global_lock = threading.RLock()   # the one lock in lock_mode 'global'
         self._sha_cache: dict = {}      # (path, size, mtime_ns) -> sha256 hex
         self._stat_at_reg: dict = {}    # view_id -> first-seen (path, size, mtime_ns) of the view holding that id
         # Per-FILE-SESSION (else per-view) memo {'base': first-seen stat, 'content': sha256 of the
@@ -248,15 +248,15 @@ class BinaryOperations:
         # reused id() never inherits it).
         self._memo_by_handle: dict = {}
         self._memo_by_obj = weakref.WeakKeyDictionary()
-        # patch_bytes writes this session. The DURABLE record is the file-session memo's 'raw' list (it
-        # outlives the view id: a pruned or unregistered id of a still-open view re-registers under a NEW
+        # patch_bytes writes this session. The durable record is the file-session memo's 'raw' list (it
+        # outlives the view id: a pruned or unregistered id of a still-open view re-registers under a new
         # id); this per-id map is a mirror of the same record dicts (for a reader holding an id that was
-        # since removed, and for a view no memo can be kept for). Both are dropped ONLY by close_owned_view;
+        # since removed, and for a view no memo can be kept for). Both are dropped only by close_owned_view;
         # readers use _raw_records (deduplicated by identity).
         self._raw_patches: dict = {}    # view_id -> [{va, len, orig_hex, new_hex}]
 
     # Request-scoped view: the override from request_context.scope() when active,
-    # else the global selection. Writing it always writes the GLOBAL selection.
+    # else the global selection. Writing it always writes the global selection.
     def _cv_get(self):
         o = rc.override_view()
         return self._global_view if o is rc.UNSET else o
@@ -272,9 +272,9 @@ class BinaryOperations:
 
     @current_view.setter
     def current_view(self, bv: Optional[bn.BinaryView]):
-        # Writes the GLOBAL selection. Register BEFORE selecting: registration prunes dead
+        # Writes the global selection. Register before selecting: registration prunes dead
         # views and would otherwise clear a selection that is not registered yet. The
-        # selection is the REGISTERED object of bv's id (bv itself, an equal wrapper, or the
+        # selection is the registered object of bv's id (bv itself, an equal wrapper, or the
         # analysis view of bv's file session when bv is its Raw view), so a prune never
         # mistakes it for an unregistered view.
         if bv:
@@ -355,7 +355,7 @@ class BinaryOperations:
     def load_binary_async(self, filepath: str) -> dict:
         """POST /x/loadBinary: bn.load(filepath, update_analysis=False), then a NON-blocking bv.update_analysis().
         Idempotent: an owned view of the same path whose loaded bytes equal the file is returned instead of a
-        second view. Fills an EMPTY global selection only. -> {view_id, binary_id, analysis_state, reused}.
+        second view. Fills an empty global selection only. -> {view_id, binary_id, analysis_state, reused}.
         The path is checked before any file-system call (check_load_path: no network or device path)."""
         fp = str(filepath or "").strip()
         if not fp:
@@ -398,8 +398,8 @@ class BinaryOperations:
         """Load a binary file using the appropriate method based on the Binary Ninja API version.
 
         bn.load is tried first (open_view / get_view_of_file are absent on 6.0);
-        the loaded view becomes the GLOBAL selection (legacy /load selects it), is
-        registered, and is OWNED by the server (strong ref; closable via
+        the loaded view becomes the global selection (legacy /load selects it), is
+        registered, and is owned by the server (strong ref; closable via
         close_owned_view). Idempotent: when the server already owns a view of
         the same normalized path whose loaded bytes still equal the file, that view is
         selected and returned instead of loading a second one (a second view would
@@ -470,7 +470,7 @@ class BinaryOperations:
                     raise first_err
                 raise Exception(f"Unable to load binary: {filepath}")
 
-            # Register/own BEFORE selecting (registration prunes and would clear an
+            # Register/own before selecting (registration prunes and would clear an
             # unregistered selection).
             try:
                 self.mark_owned(loaded)
@@ -502,7 +502,7 @@ class BinaryOperations:
             return False
 
     def _same_session(self, a, b) -> bool:
-        """True when two views belong to ONE file session (one FileMetadata: e.g. the Raw parent and
+        """True when two views belong to one file session (one FileMetadata: e.g. the Raw parent and
         the PE view of one open file). Two tabs or loads of the same path are two sessions."""
         if a is None or b is None:
             return False
@@ -574,10 +574,10 @@ class BinaryOperations:
 
         Binary Ninja's FileMetadata and BinaryView hash by their core handle address, so every
         Python wrapper of one object agrees:
-        - ('s', hash(file), session_id): the FILE SESSION (one FileMetadata: every view of it,
+        - ('s', hash(file), session_id): the file session (one FileMetadata: every view of it,
           e.g. the Raw parent and the PE view, holds that one file's bytes), when the
           FileMetadata type is handle-hashed and has an int session_id;
-        - ('v', hash(view), session_id | None): the underlying VIEW, when only the view type is
+        - ('v', hash(view), session_id | None): the underlying view, when only the view type is
           handle-hashed;
         - None: identity-hashed or unhashable objects. Never raises.
         """
@@ -636,7 +636,7 @@ class BinaryOperations:
             m = self._memo_by_handle.get(mk)
             if m is None:
                 if len(self._memo_by_handle) >= _VIEW_MEMO_MAX:
-                    # Evict the oldest memo that holds NO raw-patch record: a 'raw' list is the fail-closed
+                    # Evict the oldest memo that holds no raw-patch record: a 'raw' list is the fail-closed
                     # record of patch_bytes writes (raw_patches / modified) and is dropped only by
                     # close_owned_view. When every memo holds one, none is evicted (the cap is exceeded).
                     victim = None
@@ -665,7 +665,7 @@ class BinaryOperations:
 
     def _first_seen_stat(self, bv):
         """Stat baseline of the file session (else the underlying view) behind `bv`, taken when the
-        server FIRST registered a view of it and never refreshed: a later registration (a re-created
+        server first registered a view of it and never refreshed: a later registration (a re-created
         Python wrapper after its id was pruned, another view of the same session, a view reclaiming
         an id) keeps it, and a different session of the same path gets its own (it can neither reset
         nor inherit another session's baseline). Call under _reg_lock."""
@@ -677,7 +677,7 @@ class BinaryOperations:
         return m["base"]
 
     def _memo_peek(self, bv, mk):
-        """The existing memo of `bv` (`mk` = _memo_key(bv)) WITHOUT creating one: the same owner lookup as
+        """The existing memo of `bv` (`mk` = _memo_key(bv)) without creating one: the same owner lookup as
         _memo_of. None when there is none. Never raises. Call under _reg_lock."""
         if bv is None:
             return None
@@ -693,7 +693,7 @@ class BinaryOperations:
     def _raw_records(self, vid, bv=None) -> list:
         """The patch_bytes records of view id `vid` (and/or of view `bv`): the file-session memo's 'raw' list
         of `bv` and of the live object of `vid` (it survives id churn), plus the per-id mirror of `vid` (it
-        survives the id's removal), deduplicated by identity (each list keeps its recording order). The ORIGINAL
+        survives the id's removal), deduplicated by identity (each list keeps its recording order). The original
         dicts (callers copy). Never raises. Call under _reg_lock."""
         out, seen = [], set()
 
@@ -721,7 +721,7 @@ class BinaryOperations:
         return out
 
     def _forget_memo(self, bv, mk) -> None:
-        """Drop the memo of a view that is CLOSED for good (close_owned_view). Call under _reg_lock."""
+        """Drop the memo of a view that is closed for good (close_owned_view). Call under _reg_lock."""
         if mk is not None:
             self._memo_by_handle.pop(mk, None)
             return
@@ -732,12 +732,12 @@ class BinaryOperations:
                 pass
 
     def _loaded_content_sha(self, bv):
-        """sha256 of the FILE bytes `bv` was loaded from -> (hex | None, supported).
+        """sha256 of the file bytes `bv` was loaded from -> (hex | None, supported).
 
         Hashes the view's 'Raw' BinaryView (FileMetadata.raw: the whole file as Binary Ninja holds
         it; for a .bndb, the file data stored in the database) in 1 MB reads, outside every
-        registry lock, ONCE per file session (memoized, so later raw patch_bytes writes do not
-        change it; a write made BEFORE the first hash makes it differ from the file, which only
+        registry lock, once per file session (memoized, so later raw patch_bytes writes do not
+        change it; a write made before the first hash makes it differ from the file, which only
         withholds 'file'). supported=False: this API exposes no FileMetadata.raw (callers fall
         back to the first-seen stat baseline, except for a .bndb, which then never reports
         'file'). (None, True): the bytes could not be read completely, which never vouches for
@@ -840,7 +840,7 @@ class BinaryOperations:
             self._views_by_id = alive
             self._id_by_filename = new_fn_map
             for vid in dropped:
-                # _raw_patches is NOT dropped here: an id is dropped when its registered Python wrapper dies,
+                # _raw_patches is not dropped here: an id is dropped when its registered Python wrapper dies,
                 # while the view itself may still be open (it re-registers under a new id). Ids are never
                 # reused, so the mirror cannot leak into another view; close_owned_view drops it.
                 self._stat_at_reg.pop(vid, None)
@@ -858,13 +858,13 @@ class BinaryOperations:
     def _register_view(self, bv: bn.BinaryView) -> str:
         """Add a view to the managed list if not present, return its id.
 
-        One id per FILE SESSION (one FileMetadata):
+        One id per file session (one FileMetadata):
         * the same underlying view (any Python wrapper of it) -> its id;
-        * another view of the SAME session (e.g. the Raw parent of a PE view) -> that session's id.
+        * another view of the same session (e.g. the Raw parent of a PE view) -> that session's id.
           The id is re-pointed only to upgrade a Raw view to an analysis view (the global selection
           follows), never the reverse;
-        * any other view, including a second tab or load of the SAME path (it may hold different
-          bytes) -> its OWN new id. An existing id is never re-pointed to another session, so a
+        * any other view, including a second tab or load of the same path (it may hold different
+          bytes) -> its own new id. An existing id is never re-pointed to another session, so a
           path/basename/stem selector answers 409 AMBIGUOUS instead of silently answering from
           whichever view registered last, and the legacy global selection is never dropped by it.
         """
@@ -874,7 +874,7 @@ class BinaryOperations:
             for vid in list(self._views_by_id.keys()):
                 if self._same(self._obj(vid), bv):
                     return vid
-            # Another view of an already-registered file session keeps that session's ONE id
+            # Another view of an already-registered file session keeps that session's one id
             for vid in list(self._views_by_id.keys()):
                 prev = self._obj(vid)
                 if prev is None or not self._same_session(prev, bv):
@@ -925,7 +925,7 @@ class BinaryOperations:
     def sync_ui_views(self, views, active=None, complete=True) -> dict:
         """Make the registry match the views open in Binary Ninja's UI (called by the UI glue on the main thread).
 
-        Every view in `views` is registered (an already registered view keeps its id) and PINNED: the registry
+        Every view in `views` is registered (an already registered view keeps its id) and pinned: the registry
         holds a strong reference while the view is open, because Binary Ninja's Python wrappers are created per
         call and a wrapper nobody keeps dies at once. With complete=True `views` is the whole list of open UI
         views: a pinned id whose view is no longer in it was closed in the UI and is unregistered (owned views are
@@ -999,9 +999,9 @@ class BinaryOperations:
         with self._reg_lock:
             # Cleanup first
             self._prune_views()
-            # Do NOT auto-register current_view here: views open in the UI are registered by sync_ui_views (the
+            # Do not auto-register current_view here: views open in the UI are registered by sync_ui_views (the
             # UI glue), so a closed view is never re-introduced through a stale strong reference.
-            # Every id is listed: an id is ONE file session (_register_view), so two ids that share a
+            # Every id is listed: an id is one file session (_register_view), so two ids that share a
             # filename are two sessions of that file (they may hold different bytes) and neither may be
             # hidden behind the other.
             entries: list[tuple] = []  # (id, filename, active, owned)
@@ -1057,7 +1057,7 @@ class BinaryOperations:
                 except Exception:
                     vb = None
             if vb is None:
-                # Try match by full filename or basename (first match; several sessions of THAT
+                # Try match by full filename or basename (first match; several sessions of that
                 # file: _prefer_session)
                 for vid in list(self._views_by_id.keys()):
                     v = self._obj(vid)
@@ -1097,7 +1097,7 @@ class BinaryOperations:
         return out
 
     def _prefer_session(self, vids):
-        """LEGACY (selector-less) pick among ids that share ONE filename, i.e. several sessions of one
+        """Legacy (selector-less) pick among ids that share one filename, i.e. several sessions of one
         file: the session whose first-seen on-disk baseline still matches the file (it most likely holds
         the file's current bytes), then the newest id. An explicit `binary` selector never guesses; it
         answers 409 AMBIGUOUS (resolve_binary). Call under _reg_lock (stat only, never hashing)."""
@@ -1115,7 +1115,7 @@ class BinaryOperations:
 
     # ---------------- Per-request resolution, locks, ownership ----------------
     def global_view(self):
-        """The GLOBAL selection (ignores any request scope)."""
+        """The global selection (ignores any request scope)."""
         return self._global_view
 
     def open_view_count(self) -> int:
@@ -1170,12 +1170,12 @@ class BinaryOperations:
         """sha256 of the ON-DISK image backing `bv` -> (hex | None, source).
 
         source:
-        - 'file': the bytes the view was LOADED from equal that file. When the API exposes
+        - 'file': the bytes the view was loaded from equal that file. When the API exposes
           the view's Raw view (Binary Ninja: FileMetadata.raw), this compares the sha256 of
           those loaded bytes (hashed once per file session, _loaded_content_sha) with the
           on-disk sha256. Otherwise it falls back to the first-seen stat baseline of the
           file session (_first_seen_stat): the file's (path, size, mtime_ns) must equal the
-          stat taken when the server FIRST registered a view of that session. A .bndb view
+          stat taken when the server first registered a view of that session. A .bndb view
           never takes the stat fallback: it is analysed from its database, so a stat of
           original_filename says nothing about the bytes it holds.
         - 'file-changed-since-load': anything else (different content, a size/mtime change,
@@ -1332,7 +1332,7 @@ class BinaryOperations:
         """Strictly resolve a `binary` selector -> (bv, describe_view(bv, 'explicit')).
 
         locate_binary, then describe_view of the located view. The description reads Binary Ninja (the
-        analysis state and, once per file session, the loaded bytes) with whatever lock the CALLER holds:
+        analysis state and, once per file session, the loaded bytes) with whatever lock the caller holds:
         a request path that must serialize that work (http_server._dispatch) calls locate_binary, takes
         the view's lock and only then describe_view. Raises what locate_binary raises.
         """
@@ -1340,12 +1340,12 @@ class BinaryOperations:
         return bv, self.describe_view(bv, "explicit")
 
     def locate_binary(self, ident, read_locked=None):
-        """Strictly resolve a `binary` selector -> (bv, view_id), WITHOUT describing the view.
+        """Strictly resolve a `binary` selector -> (bv, view_id), without describing the view.
 
         Reads only the registry (view ids, filenames, the sorted listing)
         and, for a sha256 selector, the on-disk files' sha256 (_disk_sha256: file I/O, cached). It
         makes no Binary Ninja analysis or content read, so a caller can take the view's request lock
-        BEFORE describe_view reads the analysis state and hashes the loaded bytes. The one Binary Ninja
+        before describe_view reads the analysis state and hashes the loaded bytes. The one Binary Ninja
         read it can make is each candidate's start address in a 409 AMBIGUOUS: with `read_locked`
         (callable(view_id, fn) -> fn() run under that view's request lock, or None when the lock was
         not acquired in time) it is read that way, otherwise directly.
@@ -1418,7 +1418,7 @@ class BinaryOperations:
     def view_lock(self, view_id):
         """Re-entrant lock serializing Binary Ninja work on a view.
 
-        lock_mode 'global' (default): every id maps to ONE shared RLock.
+        lock_mode 'global' (default): every id maps to one shared RLock.
         lock_mode 'per-view': one RLock per view id.
         """
         if self.lock_mode != "per-view":
@@ -1449,7 +1449,7 @@ class BinaryOperations:
             return self._id_of(bv) or ""
 
     def live_view(self, view_id, bv=None):
-        """The REGISTERED object of `view_id` when the id is registered, alive and not closing (is_live) and,
+        """The registered object of `view_id` when the id is registered, alive and not closing (is_live) and,
         with `bv`, still holds bv's view or file session (an id is re-pointed only within one file session,
         e.g. from its Raw view to its analysis view); else None. Registry only (one _reg_lock hold)."""
         vid = str(view_id or "")
@@ -1489,7 +1489,7 @@ class BinaryOperations:
             return [dict(x) for x in self._raw_records(str(view_id or ""))]
 
     def _record_raw_patch(self, bv, va, orig: bytes, new: bytes) -> None:
-        """Record a patch_bytes write: ONE dict appended to the file-session memo's 'raw' list (of `bv` and,
+        """Record a patch_bytes write: one dict appended to the file-session memo's 'raw' list (of `bv` and,
         when it is a different memo, of the registered object of bv's id) and to the per-id mirror."""
         rec = {
             "va": hex(int(va)),
@@ -1519,7 +1519,7 @@ class BinaryOperations:
 
         Marks it closing (queued requests then get 410 GONE), waits for its view
         lock (re-entrant: safe when the caller is scoped to that view; bounded by
-        lock_wait_s, else 503 BUSY), closes the file OUTSIDE the registry lock and
+        lock_wait_s, else 503 BUSY), closes the file outside the registry lock and
         unregisters it.
         """
         vid = str(view_id or "").strip()
@@ -2447,7 +2447,7 @@ class BinaryOperations:
                 data_type = None
                 typ_obj = None
 
-            # NOTE: do NOT infer size here. infer_data_size() walks every function's HLIL across
+            # NOTE: do not infer size here. infer_data_size() walks every function's HLIL across
             # the whole binary; calling it once per untyped data var is an
             # O(data_vars * functions * instructions) hang. Report size=None instead; callers
             # needing inference can call infer_data_size for a single address.
@@ -3713,7 +3713,7 @@ class BinaryOperations:
     def _native_code_refs(self, name: str, max_items: int = _XREF_NATIVE_MAX) -> List[Dict[str, Any]]:
         """Indexed code cross-references to a type via BN get_code_refs_for_type.
         Returns [{function, address, text, via}]. Generator yields ReferenceSource
-        objects whose attribute is `.function` (NOT `.func`)."""
+        objects whose attribute is `.function` (not `.func`)."""
         out: List[Dict[str, Any]] = []
         bv = self._current_view
         if not bv or not name:
@@ -3752,7 +3752,7 @@ class BinaryOperations:
         """Indexed code cross-references to a specific type field (struct/union
         member) via BN get_code_refs_for_type_field. Returns
         [{function, address, text, via}]. Generator yields TypeFieldReference whose
-        function attribute is `.func` (NOT `.function`)."""
+        function attribute is `.func` (not `.function`)."""
         out: List[Dict[str, Any]] = []
         bv = self._current_view
         if not bv or not name or offset is None:
@@ -4790,7 +4790,7 @@ class BinaryOperations:
                 - Hex string: "90 90" or "9090" or "0x90 0x90"
                 - List of integers: [0x90, 0x90]
                 - Bytes object: b"\x90\x90"
-            save_to_file: If True, save the patched binary to disk. REFUSED (saved_to_file
+            save_to_file: If True, save the patched binary to disk. Refused (saved_to_file
                 False, save_refused True, save_error set; bv.save is never called) unless
                 the server runs with BN_MCP_ALLOW_SAVE=1 (BinaryNinjaConfig.allow_save_to_file).
                 The in-memory patch still applies and is recorded per view (raw_patches).

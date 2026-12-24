@@ -3,11 +3,11 @@
 # Copyright (C) 2026 Kazuma Matsumoto
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Not affiliated with or endorsed by Vector 35 Inc. This program comes with ABSOLUTELY NO WARRANTY.
-"""Offline FAKE of binaryninja.enums (tests only; NOT Binary Ninja).
+"""Offline fake of binaryninja.enums (tests only; not Binary Ninja).
 
 Only the enumerations the binja-agent-mcp plugin touches are modelled. Every enum is an
 enum.IntEnum so the plugin's "report the analysis state by NAME" code path (AnalysisState(int(x)).name) is
-exercised exactly as on the real API. Member VALUES follow the public Binary Ninja Python API where the plugin
+exercised exactly as on the real API. Member values follow the public Binary Ninja Python API where the plugin
 depends on them (AnalysisState.IdleState == 2, ModificationStatus.Original == 0); the remaining values are only
 required to be distinct.
 """

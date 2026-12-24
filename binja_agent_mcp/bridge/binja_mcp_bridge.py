@@ -108,7 +108,7 @@ _install_respond_once_guard()
 # * Tools run in worker threads (_threaded), so concurrent MCP calls do not queue on the event loop; the
 #   plugin serializes Binary Ninja work itself (its view locks). HTTP concurrency is bounded per server by
 #   _HttpGate: a server whose /status has no `server` block (the upstream plugin: single-threaded HTTPServer,
-#   listen backlog 5) or reports server.threaded false gets ONE request at a time, so a burst can never
+#   listen backlog 5) or reports server.threaded false gets one request at a time, so a burst can never
 #   overflow its backlog and be refused (WinError 10061).
 # * Only the tools of the selected tool set are registered (BN_MCP_TOOLSET / BN_MCP_TOOLS, see select_tools at
 #   the end of this file), so an MCP client that loads every tool definition upfront pays only for those.
@@ -208,8 +208,8 @@ _MIN_ATTEMPT_S = 1.0                     # an attempt needs at least this much o
 _CAND_SHOW = 20
 
 
-# Tool threads get their OWN limiter. mcp's stdio transport reads stdin and writes stdout through anyio
-# worker threads of the DEFAULT limiter (40 tokens, one held permanently by the blocking stdin readline);
+# Tool threads get their own limiter. mcp's stdio transport reads stdin and writes stdout through anyio
+# worker threads of the default limiter (40 tokens, one held permanently by the blocking stdin readline);
 # sharing it let 40 in-flight tool calls starve the transport, so no request, cancel or response moved
 # until a tool thread finished. 40 tool calls may run at once; the HTTP gate below bounds the requests.
 _TOOL_THREADS = 40
@@ -361,9 +361,9 @@ def _query(params: dict = None, binary: str = "") -> dict:
 # This plugin runs a ThreadingHTTPServer (listen backlog 64, plugin/server/http_server.py _MCPHTTPServer) and
 # reports `server.threaded` in /status. The upstream plugin is a single-threaded HTTPServer with socketserver's
 # backlog of 5 and no `server` block: with threaded tools, a burst of concurrent calls overflows that backlog and
-# the extra connections are REFUSED. Every request therefore takes a slot from the gate of
+# the extra connections are refused. Every request therefore takes a slot from the gate of
 # its server URL; the gate classifies the server once (GET /status, unscoped) and again after a transport
-# error, and grants ONE slot to a serial or unknown server and up to _GATE_THREADED_CAP to a threaded one.
+# error, and grants one slot to a serial or unknown server and up to _GATE_THREADED_CAP to a threaded one.
 _GATE_THREADED_CAP = 64          # = the plugin server's request_queue_size (its listen backlog)
 # (connect, read) seconds. On Windows a refused loopback connect is reported only after the TCP retries (2.0 s in
 # each of 3 tries on Windows 11 with Python 3.14, measured 2026-11-18); the 1 s connect timeout ends the probe first
@@ -1436,7 +1436,7 @@ def patch_bytes(address: str, data: str, save_to_file: bool = False, binary: Bin
 # Each returns the server envelope as compact JSON: success {ok:true, verb, result, truncated, next_offset,
 # warnings, limits, _binary}; failure {ok:false, verb?, error, error_code, candidates?, available?}.
 # 409 AMBIGUOUS lists candidates (pick by address; never guess), 404 NOT_FOUND is an answer, 400 means a
-# malformed argument or selector (path selectors must be ABSOLUTE), 503 BUSY means wait and retry.
+# malformed argument or selector (path selectors must be absolute), 503 BUSY means wait and retry.
 # Check the `_binary` echo of every answer: it names the binary that actually answered.
 # Every call ends within CALL_DEADLINE_S (inside the per-server tool timeout): error_code TIMEOUT means the bridge
 # stopped waiting (Binary Ninja may still be working); the scanning verbs (_X_BUDGETED) stop at X_SCAN_BUDGET_S and
@@ -1468,7 +1468,7 @@ def _xparams(params: dict) -> dict:
 # scan_time_budget_s 120). They are asked for X_SCAN_BUDGET_S so they answer inside the client's tool timeout; every
 # other verb's default is already <= 30 s and is not overridden. The plugin clamps time_budget_s to
 # [1, scan_time_budget_s] and reports a stopped scan (warnings 'time-budget', truncated / next_offset, complete=false,
-# batch items 'not run'). A batch budget only stops STARTING items; each item runs on its own verb default.
+# batch items 'not run'). A batch budget only stops starting items; each item runs on its own verb default.
 _X_BUDGETED = frozenset(("x/decompile", "x/ilSearch", "x/callPaths", "x/sinks", "x/undominatedSinks",
                          "x/handlerSlice", "x/batch"))
 
@@ -2084,7 +2084,7 @@ def bn_close_binary(binary: Binary) -> str:
 
 
 # =====================================================================================================================
-# bn_load_binary: ONE POST to /x/loadBinary (an idempotent verb). The body carries request_id (uuid4) and deadline_ms
+# bn_load_binary: one POST to /x/loadBinary (an idempotent verb). The body carries request_id (uuid4) and deadline_ms
 # (this call's remaining budget minus 3000 ms); the POST is never retried and never falls back to GET.
 # =====================================================================================================================
 def _post_once(endpoint: str, params: dict = None) -> str:
@@ -2194,7 +2194,7 @@ def _capped(fn):
 # =====================================================================================================================
 # Tool sets: which tools the MCP client sees
 # =====================================================================================================================
-# core: the everyday reverse-engineering loop (open, find, read, follow, annotate) with ONE tool per job; where an
+# core: the everyday reverse-engineering loop (open, find, read, follow, annotate) with one tool per job; where an
 #   upstream tool and a bn_* tool overlap, core keeps the one whose output is paged or bounded by default.
 # analysis: core plus the bn_* data-flow, control-flow and call-graph tools.
 # upstream: exactly the 53 tool names of fosdickio/binary_ninja_mcp v1.1.0, for prompts written for upstream.
@@ -2381,7 +2381,7 @@ register_tools(ACTIVE_TOOLS)
 # Windows does not reliably deliver stdin EOF to a child whose MCP client was killed (another process may still hold
 # the write end of the pipe), so FastMCP's stdio loop can block forever and orphaned bridges accumulate each time the
 # client restarts. The watchdog exits the bridge when the client is gone.
-# A Windows venv's Scripts\python.exe is a launcher that starts the base interpreter as a CHILD and waits for it: the
+# A Windows venv's Scripts\python.exe is a launcher that starts the base interpreter as a child and waits for it: the
 # bridge's parent is then the launcher, which outlives the client. When the parent's image is sys.executable while
 # this process runs sys._base_executable (the launcher case), the parent's parent (the client) is watched as well.
 _WATCH_INTERVAL_S = 5.0

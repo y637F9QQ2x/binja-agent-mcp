@@ -9,7 +9,7 @@ Added by binja-agent-mcp (not in upstream). Stdlib only, Python 3.10 grammar.
 
 Why this exists
 ---------------
-Upstream holds ONE global "current view"; every verb reads it. With a threaded
+Upstream holds one global "current view"; every verb reads it. With a threaded
 server and several concurrent clients, a sibling's select_binary would silently
 swap the binary under a request. The server therefore resolves the binary for
 each request (the optional ``binary`` parameter) and enters ``scope(view, ...)``
@@ -159,7 +159,7 @@ class GoneError(ApiError):
 def scope(view, info, defaulted=False):
     """Run the body with ``view`` as the request's binary.
 
-    Saves the previous (view, info, defaulted, ambiguity, warnings), CLEARS the
+    Saves the previous (view, info, defaulted, ambiguity, warnings), clears the
     ambiguity and warnings on entry, and restores everything on exit (nesting
     is safe). ``view`` may be None (a legacy request with nothing selected).
     """

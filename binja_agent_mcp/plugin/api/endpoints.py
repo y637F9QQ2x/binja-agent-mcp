@@ -20,16 +20,16 @@ from ..core import request_context as rc
 
 
 # --- /binaries selectors ---------------------------------------------------------------------------
-# The listing advertises only selectors that name THEIR OWN entry in BOTH resolvers: the strict
+# The listing advertises only selectors that name their own entry in both resolvers: the strict
 # per-call resolver (BinaryOperations.resolve_binary, every `binary=` parameter) and the legacy
 # /selectBinary (select_binary below -> BinaryOperations.select_view): 'view:<id>', the bare view
 # id, a unique absolute filename and a unique basename. The 1-based listing ordinal '#<n>' is still
-# ACCEPTED by both, but not advertised: it is positional, so it names another binary after one is
+# accepted by both, but not advertised: it is positional, so it names another binary after one is
 # opened or closed. Paths and names are compared with the resolver's own helpers (imported above),
 # so the listing and the resolver agree on every platform.
 _RE_SEL_ORDINAL = re.compile(r"^#[0-9]+$")
 _RE_SEL_VIEW_ID = re.compile(r"^(?:view|v):([0-9]+)$", re.IGNORECASE)
-# Shapes resolve_binary reads BEFORE a path/basename (view id, ordinal, sha256, sha256 prefix):
+# Shapes resolve_binary reads before a path/basename (view id, ordinal, sha256, sha256 prefix):
 # a basename of such a shape is never advertised (it would name something else, or force hashing).
 _RE_SEL_GRAMMAR_SHAPED = re.compile(
     r"^(?:[0-9]+|#[0-9]+|(?:view|v):[0-9]+|[0-9a-fA-F]{12,64})$",
@@ -38,7 +38,7 @@ _RE_SEL_GRAMMAR_SHAPED = re.compile(
 
 
 # --- generic verb routes (binja-agent-mcp addition) ------------------------------------------------
-# The HTTP server's route hook (MCPRequestHandler._try_route) asks route_for(method, path) BEFORE
+# The HTTP server's route hook (MCPRequestHandler._try_route) asks route_for(method, path) before
 # any legacy route or loaded-binary check. A routed path is answered by _run_verb with a JSON
 # envelope: success {ok:true, verb, result, truncated, next_offset, warnings, limits}; failure
 # {ok:false, verb, error, error_code, candidates?}. The verbs live in core/expert_ops.py
@@ -145,7 +145,7 @@ class BinaryNinjaEndpoints:
         """Normalize binary listing entries with ordinal, view id, basename, ownership and selectors.
 
         `id` stays the 1-based ordinal (backcompat). `owned` is copied from list_open_binaries.
-        `selectors` lists only selectors that name THIS entry in both resolvers (see the /binaries
+        `selectors` lists only selectors that name this entry in both resolvers (see the /binaries
         selectors note at the top of this module): 'view:<id>' (internal view id), the bare view id,
         the absolute filename when no other entry has the same normalized path, and the basename when
         no other entry has the same basename (compared like the resolver: without case on Windows). Two
@@ -213,14 +213,14 @@ class BinaryNinjaEndpoints:
         The server maintains internal keys for views; this endpoint presents
         a user-friendly, 1-based index stable under sorting by filename. Select
         an entry by one of its `selectors` ('view:<id>' always works); its bare
-        `id` is the ordinal, which as bare digits both resolvers read as a VIEW
+        `id` is the ordinal, which as bare digits both resolvers read as a view
         id first, so pass it as '#<id>'.
         """
         raw = self.binary_ops.list_open_binaries()
         return {"binaries": self._format_binary_listing(raw)}
 
     def select_binary(self, ident: str) -> Dict[str, Any]:
-        """Select the active (GLOBAL) binary.
+        """Select the active (global) binary.
 
         Legacy selectors (bare digits = an internal view id, else a 1-based listing ordinal; a full
         filename; a basename) go to BinaryOperations.select_view unchanged. The strict forms the
@@ -282,12 +282,12 @@ class BinaryNinjaEndpoints:
         return {"status": "ok", "selected": selected_entry}
 
     def _select_resolved(self, bv, rinfo) -> Optional[Dict[str, Any]]:
-        """Make the view a strict selector resolved the GLOBAL selection: atomically, fail-closed.
+        """Make the view a strict selector resolved the global selection: atomically, fail-closed.
 
-        locate_binary answers from a registry snapshot taken under an EARLIER _reg_lock hold, so the view may
-        have been closed since (POST /x/closeBinary -> close_owned_view). Under ONE _reg_lock hold
+        locate_binary answers from a registry snapshot taken under an earlier _reg_lock hold, so the view may
+        have been closed since (POST /x/closeBinary -> close_owned_view). Under one _reg_lock hold
         the resolved id must still be registered, alive and not closing, and must still hold bv's file
-        session; only then does the GLOBAL selection become the REGISTERED object of that id (what the
+        session; only then does the global selection become the registered object of that id (what the
         current_view setter would pick). The setter itself is never used here: it re-registers its
         argument, so a closed view would come back under a fresh id as a live view.
         close_owned_view clears a global selection equal to the closed view under the same lock, so a
@@ -1022,7 +1022,7 @@ class BinaryNinjaEndpoints:
           a stale ambiguity note from an internal lookup never rewrites a non-ambiguity error.
           The ambiguity note is recorded only inside a request scope (rc.scope restores it on
           exit); outside one (SCOPE_EXEMPT paths) it is cleared, because a note left on the
-          serving thread (BN_MCP_THREADED=0) would rewrite a LATER request's error into a stale
+          serving thread (BN_MCP_THREADED=0) would rewrite a later request's error into a stale
           409. The error envelope itself already carries error_code AMBIGUOUS and candidates.
         """
         verb = str(name or "")

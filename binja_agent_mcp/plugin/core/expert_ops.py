@@ -10,8 +10,8 @@ dependence, CFG, dominators and reachability with removed edges, uninitialized r
 and edge provenance, CodeView GUID/age, return-value checks, sinks not dominated by a check call, a deterministic
 context pack, entity resolution, bytes with patch information, and exact integer arithmetic.
 
-DESIGN RULES (binding for every verb in this module)
-- Pure, read-only functions over ONE BinaryView that the HTTP layer resolved and scoped for the request
+Design rules (binding for every verb in this module)
+- Pure, read-only functions over one BinaryView that the HTTP layer resolved and scoped for the request
   (request_context.scope). Nothing here selects, saves, patches, renames or retypes anything. The two
   exceptions are load_binary and close_binary, which delegate to BinaryOperations (close: server-owned views only).
 - Calling convention: verb(ops, bv, p) -> {'result', 'truncated', 'next_offset', 'warnings', 'limits'}; p maps
@@ -22,17 +22,17 @@ DESIGN RULES (binding for every verb in this module)
   NotFoundError, a bare decimal address is BAD_ARGUMENT (write 0x<hex> or 0n<decimal>).
 - Analysis hygiene: IL is fetched per function (the *_if_available form when generate=0). This module
   never blocks on whole-view analysis and never writes Function.analysis_skipped. A missing IL is NO_IL (422)
-  carrying the function's skip status: an IL that is None is NOT evidence that there is no code.
+  carrying the function's skip status: an IL that is None is not evidence that there is no code.
 - IL walks use traverse() (BNIL is a tree); functions are always iterated in start-address order; every list has
   an explicit cap and reports truncated / next_offset; Python-heavy loops stop at a time budget (warning
   'time-budget') clamped to config.ServerConfig.scan_time_budget_s.
 - No single result may exceed 2 MiB of JSON (REFUSED_SIZE, 413).
-- Static results are LEADS (hints to verify), not proof: dominance, branch dependence, value sets and slices can
+- Static results are leads (hints to verify), not proof: dominance, branch dependence, value sets and slices can
   miss behaviour; every verb that can miss behaviour lists its blind spots or caveats.
 - Thread safety: no module-level mutable state (the scan-budget cache is a write-once constant); every verb
   runs under the view lock the HTTP layer took for the request.
 
-BN PYTHON API SURFACE USED (read from the installed 6.0.10601 package, api 2ddf304b; test fakes must model the
+BN Python API surface used (read from the installed 6.0.10601 package, api 2ddf304b; test fakes must model the
 members a test exercises; every other member is feature-detected)
   BinaryView: functions, get_function_at, get_functions_by_name, get_functions_containing, get_symbols_by_name,
     get_symbol_by_raw_name, get_symbol_at, get_code_refs(addr, max_items=), get_data_refs(addr, max_items=),
@@ -42,7 +42,7 @@ members a test exercises; every other member is feature-detected)
     sections, analysis_state, analysis_progress, debug_info.parsers, metadata
   Function: name, start, symbol.type, address_ranges, basic_blocks, call_sites, is_call_instruction,
     get_basic_block_at, get_llils_at, llil/mlil/hlil and their *_if_available forms, parameter_vars, vars,
-    stack_layout, type, analysis_skipped (READ only), analysis_skip_reason, analysis_skip_override, too_large,
+    stack_layout, type, analysis_skipped (read only), analysis_skip_reason, analysis_skip_override, too_large,
     needs_update, has_unresolved_indirect_branches
   IL functions: instructions, basic_blocks, ssa_form, non_ssa_form, __getitem__(instr_index), root (HLIL AST),
     get_ssa_var_definition, get_ssa_var_uses, get_ssa_memory_definition
@@ -112,8 +112,8 @@ _CMP_OPS = frozenset({
     'MLIL_CMP_SGE', 'MLIL_CMP_UGE', 'MLIL_CMP_SGT', 'MLIL_CMP_UGT', 'MLIL_TEST_BIT',
 })
 # Outlined builtins (BN BuiltinType) appear as calls to synthetic __builtin_* symbols; memory intrinsics
-# (__memcpy_u*/__memfill_*) appear as MLIL intrinsic statements. The intrinsic NAMES are matched by pattern; which
-# instructions lift to them is architecture-dependent (UNVERIFIED per arch; the scan reports what it finds).
+# (__memcpy_u*/__memfill_*) appear as MLIL intrinsic statements. The intrinsic names are matched by pattern; which
+# instructions lift to them is architecture-dependent (unverified per arch; the scan reports what it finds).
 _BUILTIN_SINKS = (
     '__builtin_memcpy', '__builtin_memset', '__builtin_strcpy', '__builtin_strncpy', '__builtin_wcscpy',
     '__builtin_wmemcpy',
@@ -302,7 +302,7 @@ def _scan_budget():
 
 
 # Parameter key that batch() sets on the parameters of every item it runs: the batch's own absolute monotonic
-# deadline (a float). deadline() takes the EARLIER of it and the verb's own budget, so an item never runs past the
+# deadline (a float). deadline() takes the earlier of it and the verb's own budget, so an item never runs past the
 # batch budget (the bridge sends time_budget_s with x/batch so the batch answers inside the client's tool timeout).
 # It can only shorten a call (a value that is not a float is ignored), so a caller that sets it hurts only itself.
 _ENCLOSING_DEADLINE_KEY = '_bnmcp_enclosing_deadline'
@@ -1025,10 +1025,10 @@ def _fmt_line(a, t):
 # ---------------------------------------------------------------------------------------------------------------
 
 def mlil_at(func, va, ssa=False, generate=True, meta=None):
-    """MLIL (or MLIL-SSA) STATEMENTS at va: get_llils_at -> .mlils/.mlil -> (ssa_form) -> statement, deduplicated
+    """MLIL (or MLIL-SSA) statements at va: get_llils_at -> .mlils/.mlil -> (ssa_form) -> statement, deduplicated
     by expr_index, ordered by instruction index.
 
-    The LLIL at va can also map to MLIL statements at OTHER addresses (for example the statements that consume the
+    The LLIL at va can also map to MLIL statements at other addresses (for example the statements that consume the
     outputs of a call), so only the mapped statements whose own address is va are returned ('address'). When none
     has that address, the IL statements at va are looked up by a scan ('address' as well). When there are none
     either, the mapped statements at other addresses are returned ('indirect'), else [] ('none'). When meta is a
@@ -1745,7 +1745,7 @@ def _parse_il_level(s):
     return _norm_level(base), ssa
 
 
-# The SSA and the non-SSA form of one IL level use DIFFERENT operation sets. In Binary Ninja Function.llil / .mlil /
+# The SSA and the non-SSA form of one IL level use different operation sets. In Binary Ninja Function.llil / .mlil /
 # .hlil are the non-SSA forms; their .ssa_form carries the *_SSA, *_PHI and MLIL *_ALIASED operations in place of the
 # unversioned ones. The name rule below matches exactly the operations whose API class carries the SSA/Phi mixin
 # (checked against the lowlevelil/mediumlevelil/highlevelil class definitions), plus LLIL_CALL_PARAM (its class is SSA:
@@ -1778,7 +1778,7 @@ def _il_search_form_check(c, ops_f, lvl, ssa, members):
     * non-SSA walk (il=llil|mlil|hlil, the default il=mlil): every SSA-only operation -> 400 BAD_ARGUMENT.
     * SSA walk (il=*_ssa), LLIL/MLIL: a non-SSA operation that has an SSA counterpart -> 400 (the SSA translation
       versions every register/variable/memory access; MLIL represents unversioned variables with *_ALIASED).
-    * SSA walk, HLIL: only a WARNING. HLIL has no aliased operations, so an aliased variable can stay unversioned in
+    * SSA walk, HLIL: only a warning. HLIL has no aliased operations, so an aliased variable can stay unversioned in
       HLIL-SSA (HLIL_VAR and the expressions built on it can legitimately occur there)."""
     il_name = lvl + ('_ssa' if ssa else '')
     if not ssa:
@@ -1803,18 +1803,18 @@ def _il_search_form_check(c, ops_f, lvl, ssa, members):
                 'use_il': lvl})
 
 
-# il_search text_regex runs over the rendered text of every IL statement INSIDE the request's view lock, and a
+# il_search text_regex runs over the rendered text of every IL statement inside the request's view lock, and a
 # Python re search cannot be interrupted: one catastrophic search would hold the lock (every sibling request answers
 # 503 BUSY) until Binary Ninja is restarted. Two guards, both decided before the scan starts:
 #  * exponential backtracking is refused: a group repeated more than once whose body can itself vary (a nested
 #    variable repetition, an alternation or a conditional), e.g. (\w+)+ or (a|ab)* -> 400 BAD_ARGUMENT;
 #  * polynomial backtracking (several variable repetitions, back-references, written-out alternations) is bounded
-#    by the text WINDOW the pattern runs on: the largest window from _RX_WINDOWS whose estimated worst-case step
+#    by the text window the pattern runs on: the largest window from _RX_WINDOWS whose estimated worst-case step
 #    count (_rx_cost: an estimate of the matcher's steps, not a time) stays within _RX_STEP_LIMIT; no window
 #    fits -> 400 BAD_ARGUMENT. How long a step takes depends on the machine, so no time per statement is claimed.
 # A statement longer than the window with no decided match inside it (no match, or a match that touches the window
 # edge or depends on a lookahead, so the cut could change the answer) is counted (scan.regex_unsearched_tail_count)
-# and makes the scan incomplete: its text beyond the window was NOT searched (never a silent false negative).
+# and makes the scan incomplete: its text beyond the window was not searched (never a silent false negative).
 _RX_WINDOWS = (2000, 1000, 600, 400, 300, 200, 150, 120, 100, 80, 60, 40)
 _RX_STEP_LIMIT = 5 * 10 ** 7
 _RX_MAX_DEPTH = 200
@@ -2184,7 +2184,7 @@ def il_search(ops, bv, p):
             stop = True
             if not fn_param and scanned > 1:
                 # an earlier function of this call was completed, so a resume still makes progress: drop this
-                # function's partial matches and resume AT it (exactly as if the budget had run out before it)
+                # function's partial matches and resume at it (exactly as if the budget had run out before it)
                 del matches[n_before:]
                 rx_tail_count = tail_before[0]
                 del rx_tail[tail_before[1]:]
@@ -2195,7 +2195,7 @@ def il_search(ops, bv, p):
                        % (f.name, _hx(f.start), resume_from))
             else:
                 # the first function of this call (or the only one asked for) did not finish within the budget: keep
-                # what was found, and say that the rest of it was NOT searched
+                # what was found, and say that the rest of it was not searched
                 partial = {'function': f.name, 'function_start': _hx(f.start), 'statements_searched': n_stmt}
                 if fn_param:
                     c.warn('time-budget: only the first %d statement(s) of %s@%s were searched; the rest of it was NOT '
@@ -3426,7 +3426,7 @@ def _dominates(blk_a, blk_b, va_a=None, va_b=None):
     """True if the instruction at va_a (in block a) dominates the instruction at va_b (in block b), same function;
     None if unknown. BN's BasicBlock.dominators includes the block itself and BN does not end blocks at calls, so
     when both sites share one block, dominance is decided by address order inside the block (straight-line code):
-    a site dominates only a LATER site. A same-block pair without both addresses is unknown, never a guess."""
+    a site dominates only a later site. A same-block pair without both addresses is unknown, never a guess."""
     if blk_a is None or blk_b is None:
         return None
     try:
@@ -3441,7 +3441,7 @@ def _dominates(blk_a, blk_b, va_a=None, va_b=None):
 
 
 def undominated_sinks(ops, bv, p):
-    """Sinks in one function that are NOT dominated by a gate call (impersonation / access decision)."""
+    """Sinks in one function that are not dominated by a gate call (impersonation / access decision)."""
     c = _Ctx(p, 60)
     f = resolve_function_strict(bv, c.req('function'))
     gates = set()
@@ -3575,7 +3575,7 @@ def stack_frame(ops, bv, p):
 
 
 def uninit_reads(ops, bv, p):
-    """Reads of an SSA version 0 that is not a parameter (HYPOTHESIS until checked at run time)."""
+    """Reads of an SSA version 0 that is not a parameter (hypothesis until checked at run time)."""
     c = _Ctx(p, 30)
     f = resolve_function_strict(bv, c.req('function'))
     ssa_il = il_of(f, 'mlil', True, True)
@@ -3699,7 +3699,7 @@ def _render_type(bv, name):
 def _strings_of(bv, f, ranges=None):
     """{address: value} of the strings f's MLIL points at. When `ranges` (a dict) is given, it also records each
     string's byte extent as ranges[address] = (start, start + length), or None when the length is unknown: the value
-    is read from the CURRENT bytes, so a pack must count modifications over these extents too."""
+    is read from the current bytes, so a pack must count modifications over these extents too."""
     out = {}
     try:
         il = getattr(f, 'mlil')
@@ -3737,7 +3737,7 @@ def _strings_of(bv, f, ranges=None):
 
 
 def _recorded_view_modifications(ops, bv, info):
-    """What the SERVER recorded about modifications of `bv`, independent of which bytes a pack renders:
+    """What the server recorded about modifications of `bv`, independent of which bytes a pack renders:
     (notes, record). A note means `bv` may not show the bytes of the file on disk, so a pack of it fails closed:
       * patch_bytes writes recorded on the view this session (the `_binary` echo's `modified`), anywhere in the
         image: callee bytes the pack does not render (beyond depth / max_callees, or dropped by max_chars), jump
@@ -3795,7 +3795,7 @@ def handler_slice(ops, bv, p):
     """Deterministic context pack: the handler + callees to a fixed depth (BFS sorted by address), callers,
     imports, types, strings and optionally the target's disassembly. Same inputs -> same pack_sha256.
     modified_bytes_in_slice counts the patched bytes the pack renders (the functions it renders and the extents of
-    the strings they reference). It is None, never 0, when that count is unknown OR when the server recorded a
+    the strings they reference). It is None, never 0, when that count is unknown or when the server recorded a
     modification of the view itself (a patch_bytes write anywhere in the image); those cases are also listed first
     in sections_missing, so the pack is incomplete (fail closed)."""
     c = _Ctx(p, 120)
@@ -3919,7 +3919,7 @@ def handler_slice(ops, bv, p):
                 body.extend(tl)
                 rendered += 1
         sections.append({'name': 'TYPES', 'lines': body or ['// no named types resolved'], 'kind': 'optional'})
-    # Strings are read from the CURRENT bytes (the STRINGS section, and HLIL renders string literals inline), so
+    # Strings are read from the current bytes (the STRINGS section, and HLIL renders string literals inline), so
     # their extents are collected even without the STRINGS section and counted in modified_bytes_in_slice below.
     allstr = {}
     str_ranges = {}
@@ -4271,7 +4271,7 @@ def _metadata_keys(bv):
 
 
 def debug_info_status(ops, bv, p):
-    """Which debug info is present and which PDB the IMAGE asks for (CodeView RSDS GUID/age)."""
+    """Which debug info is present and which PDB the image asks for (CodeView RSDS GUID/age)."""
     c = _Ctx(p, 30)
     cv = _pe_codeview(bv)
     try:
@@ -4413,7 +4413,7 @@ def close_binary(ops, bv, p):
 
 
 def load_binary(ops, bv, p):
-    """POST /x/loadBinary {filepath, wait:false}: open a binary through the CORE API (bn.load(update_analysis=False),
+    """POST /x/loadBinary {filepath, wait:false}: open a binary through the core API (bn.load(update_analysis=False),
     then a non-blocking update_analysis; never a UI tab). Idempotent: a server-owned view of the same path whose
     loaded bytes equal the file is returned instead of a second view. Returns at once with {view_id, binary_id,
     analysis_state}; poll analysis_state (bn_binary_info / /status?binary=) until IdleState. wait=true is refused
@@ -4550,14 +4550,14 @@ def batch(ops, bv, p):
 # ---------------------------------------------------------------------------------------------------------------
 # verbs: indirect-dispatch resolution, NDR/MIDL format-string decode, interprocedural slice composition
 #
-# Three ADDITIVE read-only composition verbs (contract binja-agent-mcp/1, capability expert_v1). They reuse this
+# Three additive read-only composition verbs (contract binja-agent-mcp/1, capability expert_v1). They reuse this
 # module's existing primitives (the value-set engine via *.get_possible_values, _edges, backward_slice,
-# _callers_of, _dominates / _block_of) and never mutate the view. Each is a LEAD, never a verdict.
+# _callers_of, _dominates / _block_of) and never mutate the view. Each is a lead, never a verdict.
 # ---------------------------------------------------------------------------------------------------------------
 
 def _pvs_target_addrs(pvs_json, cap=256):
     """Concrete target addresses carried by a serialized PossibleValueSet (serialize_pvs output): the single
-    'value', the discrete 'values', and lookup-'table' to-values. Ranges are NOT enumerated (they are reported
+    'value', the discrete 'values', and lookup-'table' to-values. Ranges are not enumerated (they are reported
     verbatim by the caller as value_set). Returns a de-duplicated, order-preserving list of ints, capped."""
     out = []
     seen = set()
@@ -4585,15 +4585,15 @@ def _pvs_target_addrs(pvs_json, cap=256):
 
 
 def resolve_dispatch(ops, bv, p):
-    """Resolve the concrete targets of an indirect call / dispatch edge -- the sites _edges (bn_callees) leaves
-    'unresolved-indirect' -- by running Binary Ninja value-set analysis on the call destination expression (with
+    """Resolve the concrete targets of an indirect call / dispatch edge (one of the sites _edges (bn_callees) leaves
+    'unresolved-indirect') by running Binary Ninja value-set analysis on the call destination expression (with
     FromAddressesInLookupTableQueryOption on by default, which is how BN resolves a jump/dispatch table), plus the
     candidate index/opnum operand (the SSA vars the destination reads). With call_site it resolves exactly that
     site (direct or indirect; instr_index / callee pick one call when several sit there); without, every
     unresolved-indirect call site in the function, using the indirect call when an address also maps to direct ones.
     A site that cannot be examined is listed in skipped_sites with the reason, never dropped silently. This is the
     capability that lets callgraph / handler_slice / backward_slice stop dead-ending at an unresolved indirect edge.
-    The target set is a LEAD, not a proof: an undetermined destination yields no targets."""
+    The target set is a lead, not a proof: an undetermined destination yields no targets."""
     c = _Ctx(p, 30)
     f = resolve_function_strict(bv, c.req('function'))
     max_targets = c.i('max_targets', 64, 1, 4096)
@@ -4788,7 +4788,7 @@ def ndr_decode(ops, bv, p):
     (the 6-byte new interpreter, the default) or oi (the 4-byte old interpreter). Pass count= for an exact
     decode; without it, up to max_params records are read and flagged as not a verified count. With header=1 the
     first bytes are read as a best-effort proc header (handle_type / Oi flags / proc_num / stack_size), which is
-    version-dependent and advisory. Read-only; a decode is a LEAD."""
+    version-dependent and advisory. Read-only; a decode is a lead."""
     c = _Ctx(p, 20)
     va = parse_va(bv, c.req('va'))
     fmt = c.s('format', 'oif').strip().lower() or 'oif'
@@ -4857,12 +4857,12 @@ def _frame_gates(bv, fref, onward_site, gates, cache):
 
 
 def interproc_slice(ops, bv, p):
-    """Compose backward_slice across param boundaries UP the dispatcher -> handler -> helper call chain: slice the
+    """Compose backward_slice across param boundaries up the dispatcher -> handler -> helper call chain: slice the
     seed argument (call_site, arg_index), then for every source of kind 'param' slice the matching argument at each
-    caller site, recursively to max_hops, rolling up caller-side gates per frame. A NEW verb -- it CALLS
+    caller site, recursively to max_hops, rolling up caller-side gates per frame. A new verb: it calls
     backward_slice / _callers_of / the gate detection unchanged and leaves their behaviour byte-for-byte intact.
-    Read-only; a LEAD: every caller edge is followed (context-insensitive), so a source may come from a
-    path that cannot reach the seed. instr_index / callee pick the SEED call only; a frame that failed carries its
+    Read-only; a lead: every caller edge is followed (context-insensitive), so a source may come from a
+    path that cannot reach the seed. instr_index / callee pick the seed call only; a frame that failed carries its
     error_code (and the candidates of an AMBIGUOUS call), a frame whose slice warned carries those warnings."""
     c = _Ctx(p, 60)
     seed_site = parse_va(bv, c.req('call_site'))

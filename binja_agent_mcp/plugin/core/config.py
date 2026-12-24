@@ -27,7 +27,7 @@ class ServerConfig:
     # Threaded HTTP server (one thread per request). BN work is still serialized
     # by the view locks below.
     threaded: bool = True
-    # 'global' (DEFAULT): one re-entrant lock serializes all Binary Ninja work.
+    # 'global' (default): one re-entrant lock serializes all Binary Ninja work.
     # 'per-view': one re-entrant lock per BinaryView plus the in-flight semaphore;
     # experimental: Binary Ninja documents no thread-safety guarantee for
     # concurrent API use, and this mode is tested only against the offline fake.
@@ -46,7 +46,7 @@ class ServerConfig:
     reuse_addr: bool = False
     # Request authentication (core/local_auth.py): every request must carry the per-run token
     # written to token_file ('' = the default per-user path) unless require_token is False. With
-    # require_token False, a request without the token may still only READ (see http_server
+    # require_token False, a request without the token may still only read (see http_server
     # _changes_state): every request that changes the analysis, the selection or the open binaries
     # needs the token.
     require_token: bool = True

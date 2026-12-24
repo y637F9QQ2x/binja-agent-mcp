@@ -6,7 +6,7 @@
 """The MCP bridge (bridge/binja_mcp_bridge.py) against a stub HTTP server (no Binary Ninja, no MCP client).
 
 Needs the `mcp`, `requests` and `anyio` packages. When the running interpreter lacks them, the suite re-runs itself
-under the plugin's own bridge venv interpreter (<plugin>/.venv), else it is SKIPPED with the reason printed (a skip
+under the plugin's own bridge venv interpreter (<plugin>/.venv), else it is skipped with the reason printed (a skip
 is never reported as a pass of these checks). The bridge is loaded with BN_MCP_TOOLSET=full, so every tool is
 registered and driven; test_toolsets.py covers the tool-set selection itself.
 """
@@ -135,7 +135,7 @@ def baseline_legacy_tools():
 
 
 def baseline_legacy_paths():
-    """{tool: {'/path', ...}} = every path the BASELINE bridge's tool can request: the constant endpoint passed to
+    """{tool: {'/path', ...}} = every path the baseline bridge's tool can request: the constant endpoint passed to
     safe_get/get_json/get_text/safe_post in its own body, plus those of the module functions it calls (transitively,
     e.g. hexdump_data -> hexdump_address, decompile_function -> _active_filename)."""
     if not H.BASELINE_DIR or not os.path.isdir(H.BASELINE_DIR):
@@ -235,7 +235,7 @@ def import_bridge(name, env):
 
 
 def load_bridge():
-    """The bridge with EVERY tool registered (BN_MCP_TOOLSET=full)."""
+    """The bridge with every tool registered (BN_MCP_TOOLSET=full)."""
     if 'm' not in _BRIDGE:
         _BRIDGE['m'] = import_bridge('bnmcp_bridge_under_test', {'BN_MCP_TOOLSET': 'full', 'BN_MCP_TOOLS': None})
     return _BRIDGE['m']
@@ -255,7 +255,7 @@ class _ConcStub(object):
     _HttpGate (the bridge keys its gates by server URL).
     * GET /status answers `status` (a dict); status=None resets the connection instead.
     * Every other path answers {'ok': true, 'result': {'path': ...}} after delay.get(path, 0) seconds, and counts
-      the requests in flight (`inflight`, high-water mark `peak`). The counter drops BEFORE the answer is written,
+      the requests in flight (`inflight`, high-water mark `peak`). The counter drops before the answer is written,
       so the observed peak can never exceed the bridge's own number of in-flight requests.
     * reset_others=True: every path but /status is answered by resetting the connection once the request was read
       (no status line), which `requests` raises as a ConnectionError. reset_kills_status=True: such a reset also
@@ -456,8 +456,8 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual(got, want)
 
     def test_every_tool_forwards_the_selector_and_hits_its_route(self):
-        """Table-driven over EVERY registered tool, called through FastMCP (the path an agent uses):
-        * a tool with a `binary` parameter, called with binary=<sentinel>, makes at least one request and EVERY
+        """Table-driven over every registered tool, called through FastMCP (the path an agent uses):
+        * a tool with a `binary` parameter, called with binary=<sentinel>, makes at least one request and every
           request it makes (follow-up pages, delegated calls and the POST->GET fallback included) carries
           binary=<sentinel>; a tool without one never sends `binary`;
         * a bn_* tool makes exactly one request, to a (method, path) the plugin routes to the verb of the same
@@ -616,7 +616,7 @@ class BridgeTests(unittest.TestCase):
         self.assertNotIn('server', out)
 
     def test_load_binary_is_one_post_with_request_id_and_deadline(self):
-        """bn_load_binary sends ONE POST to /x/loadBinary whose body carries request_id (uuid4 hex) and deadline_ms
+        """bn_load_binary sends one POST to /x/loadBinary whose body carries request_id (uuid4 hex) and deadline_ms
         (the call's remaining budget minus 3000 ms, never above it); a refused POST is never retried as a GET."""
         import re as _re
         self.b.bn_load_binary('C:\\x\\a.exe')
@@ -738,8 +738,8 @@ class BridgeTests(unittest.TestCase):
     def test_the_http_gate_bounds_concurrency_by_the_probed_server_kind(self):
         """bridge _HttpGate / _probe_server: concurrent tool calls (run through FastMCP, as an agent's are) reach a
         server whose /status has no `server` block (the upstream plugin: single-threaded, listen backlog 5) or
-        says threaded:false ONE at a time; server.threaded:true widens the gate to min(64, request_queue_size).
-        However many calls arrive together, the server is classified by exactly ONE unscoped GET /status."""
+        says threaded:false one at a time; server.threaded:true widens the gate to min(64, request_queue_size).
+        However many calls arrive together, the server is classified by exactly one unscoped GET /status."""
         calls = 6
 
         async def burst():
@@ -767,7 +767,7 @@ class BridgeTests(unittest.TestCase):
     def test_only_read_only_requests_are_retried_after_a_transport_error(self):
         """bridge _req / _read_only: after a transport error (the connection is reset unanswered) a read-only GET
         is retried len(_RETRY_DELAYS) times while the re-probe still finds a server; every POST and every mutating
-        GET is sent exactly ONCE. A transport error resets the gate's classification (the next call re-probes);
+        GET is sent exactly once. A transport error resets the gate's classification (the next call re-probes);
         a re-probe that finds no server ends the retries, a dead server costs no probe per call, and the first
         answer while it is 'down' makes the next call probe again."""
         stub = self.conc_stub({'loaded': True})
@@ -824,7 +824,7 @@ class BridgeTests(unittest.TestCase):
     def test_tool_bodies_run_off_the_event_loop_on_their_own_limiter(self):
         """bridge _threaded / _tool_limiter: a registered tool's body runs in a worker thread, so a slow call does
         not hold up another call (or the stdio transport) on the event loop, and those threads come from the
-        bridge's OWN limiter, never from anyio's default one (which mcp's stdio transport uses)."""
+        bridge's own limiter, never from anyio's default one (which mcp's stdio transport uses)."""
         import anyio
         import anyio.to_thread
         stub = self.conc_stub({'loaded': True, 'server': {'threaded': True}})
@@ -856,7 +856,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(seen['tool_total'], self.b._TOOL_THREADS, seen)
 
     def test_the_respond_once_guard_absorbs_only_a_client_cancel(self):
-        """bridge _install_respond_once_guard, driven on a REAL mcp RequestResponder: after the client's cancel
+        """bridge _install_respond_once_guard, driven on a real mcp RequestResponder: after the client's cancel
         (cancel() already sent 'Request cancelled') a late respond() is dropped instead of failing `assert not
         self._completed`, and a cancel that lands while respond() is sending ends it quietly instead of raising the
         CancelledError out of the responder (either would kill the server TaskGroup); a normal respond() and any
@@ -889,7 +889,7 @@ class BridgeTests(unittest.TestCase):
                         await r.cancel()
                         await anyio.lowlevel.checkpoint()
 
-                    async def transport_close():         # a cancellation that is NOT the client's
+                    async def transport_close():         # a cancellation that is not the client's
                         raise anyio.get_cancelled_exc_class()('transport closed')
                     sess.hook = {'in-send': client_cancel, 'other': transport_close}.get(kind)
                     with r:

@@ -7,7 +7,7 @@
 
 Against the real server on 127.0.0.1:<ephemeral> with the fake binaryninja:
   * the Host allowlist (DNS rebinding), the refusal of browser requests (Origin, Referer, Sec-Fetch-Site) and the
-    per-run token, each on read routes AND on state-changing routes, which must have no effect when refused;
+    per-run token, each on read routes and on state-changing routes, which must have no effect when refused;
   * no CORS header on any answer, and an OPTIONS preflight that is never granted;
   * the token file: written after the bind, mode 0600 on POSIX, removed on stop, never replaced by a second server
     that fails to bind;

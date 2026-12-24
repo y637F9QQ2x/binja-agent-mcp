@@ -3,27 +3,27 @@
 # Copyright (C) 2026 Kazuma Matsumoto
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Not affiliated with or endorsed by Vector 35 Inc. This program comes with ABSOLUTELY NO WARRANTY.
-"""Offline FAKE of the Binary Ninja object model (tests only; NOT Binary Ninja).
+"""Offline fake of the Binary Ninja object model (tests only; not Binary Ninja).
 
-It models ONLY what the binja-agent-mcp plugin touches, so the plugin's
+It models only what the binja-agent-mcp plugin touches, so the plugin's
 real request/locking/resolution/expert code can run on a host without Binary Ninja:
 
   FileMetadata (filename, original_filename, modified, close)
   BinaryView   start / end / image_base / functions / symbols / strings / sections / segments / types, read /
                write with a per-byte modification map, get_modification, update_analysis_and_wait,
                analysis_state / analysis_progress, get_code_refs / get_callers / get_callees,
-               get_instruction_length / get_disassembly, comments, save (RECORDED, never writes a file)
+               get_instruction_length / get_disassembly, comments, save (recorded, never writes a file)
   Function     a small instruction list with basic blocks (outgoing edges, dominators, post-dominators),
                LLIL / MLIL / MLIL-SSA / HLIL views, an HLIL AST root, parameter / local variables, user variable
-               values (set_user_var_value / get_all_user_var_values), analysis_skipped (writes are RECORDED)
+               values (set_user_var_value / get_all_user_var_values), analysis_skipped (writes are recorded)
   IL           ILNode (operation enum, address, expr_index, instr_index, traverse, possible values,
                branch_dependence, ssa_form / non_ssa_form) and ILFunction (instructions, basic_blocks, ssa_form /
                non_ssa_form, SSA def/use on the SSA form only)
   PossibleValueSet / ValueRange, SSAVariable
 
-MLIL FORMS (as in Binary Ninja, Function.mlil is the NON-SSA form and .ssa_form is a DIFFERENT IL function):
+MLIL forms (as in Binary Ninja, Function.mlil is the non-SSA form and .ssa_form is a different IL function):
   * A fixture describes MLIL-SSA (the *_SSA operations, MLIL_VAR_PHI, SSAVariable operands). Function.mlil returns
-    the non-SSA MLIL DERIVED from it: '_SSA' is dropped from every operation (the ALIASED forms map to SET_VAR /
+    the non-SSA MLIL derived from it: '_SSA' is dropped from every operation (the aliased forms map to SET_VAR /
     VAR), phi statements are dropped, every SSAVariable becomes its Variable, the '#<version>' suffixes are removed
     from the text, and the statements are numbered on their own (instr_index differs from the SSA numbering wherever
     a phi precedes). Instruction indexes carried by a statement ('then N else M' in an IF text, int true / false /
@@ -37,7 +37,7 @@ MLIL FORMS (as in Binary Ninja, Function.mlil is the NON-SSA form and .ssa_form 
     through either form), so a test may inspect either form.
   * LLIL and HLIL have no separate SSA form here (ssa_form / non_ssa_form return the same function).
 
-Rendering is derived from the CURRENT bytes: an instruction whose bytes differ from the file renders as a patched
+Rendering is derived from the current bytes: an instruction whose bytes differ from the file renders as a patched
 line in disassembly and HLIL, so a patch_bytes write really changes the decompilation.
 
 ACTIVITY (an overlap detector): Function.hlil enters ACTIVITY for the owning view, sleeps view.delay_s and leaves,
@@ -660,7 +660,7 @@ class ILFunction(object):
 
 
 class LLILAt(object):
-    """What Function.get_llils_at returns: an LLIL statement linked to the NON-SSA MLIL statements at that address
+    """What Function.get_llils_at returns: an LLIL statement linked to the non-SSA MLIL statements at that address
     (as in Binary Ninja, LowLevelILInstruction.mlils / .mlil are non-SSA; .ssa_form reaches MLIL-SSA)."""
 
     def __init__(self, address, mlils):
@@ -697,7 +697,7 @@ def _non_ssa_op_name(name):
 
 def _derive_non_ssa_mlil(func, ssa_il, ssa_blocks):
     """The non-SSA MLIL of `func`, derived from its MLIL-SSA `ssa_il` (built from block spec `ssa_blocks`) and
-    linked to it both ways (functions and every expression). See the module docstring, MLIL FORMS."""
+    linked to it both ways (functions and every expression). See the module docstring, MLIL forms."""
     ssa_stmts = ssa_il.instructions
     fwd = {}                                         # SSA instr_index (non-phi) -> non-SSA instr_index
     for i, s in enumerate(ssa_stmts):
@@ -1047,7 +1047,7 @@ class Function(object):
 
     # IL --------------------------------------------------------------------------------------------------------
     def _mlil_il(self):
-        """The NON-SSA MLIL (what Function.mlil is in Binary Ninja). The fixture spec describes MLIL-SSA, which is
+        """The non-SSA MLIL (what Function.mlil is in Binary Ninja). The fixture spec describes MLIL-SSA, which is
         built first and reached through .ssa_form; the non-SSA form is derived from it (module docstring)."""
         if self._mlil is None:
             spec = self._mlil_spec(self) if callable(self._mlil_spec) else None
@@ -1501,7 +1501,7 @@ class BinaryView(object):
 
     # persistence ---------------------------------------------------------------------------------------------------
     def save(self, dest, *a, **k):
-        """RECORDED ONLY: the fake never writes a file (tests assert that the plugin never calls it)."""
+        """Recorded only: the fake never writes a file (tests assert that the plugin never calls it)."""
         self.save_calls.append(str(dest))
         return True
 

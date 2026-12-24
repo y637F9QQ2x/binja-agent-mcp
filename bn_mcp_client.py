@@ -9,7 +9,7 @@
 PURPOSE
   Two jobs for scripts and CI, without an MCP client:
     caps  Is a binja-agent-mcp server reachable, and which version, contract and capabilities does it report?
-    pack  Write one function's context pack ("# BN-PACK v1", GET /x/handlerSlice) to a file, ONLY after checking it:
+    pack  Write one function's context pack ("# BN-PACK v1", GET /x/handlerSlice) to a file, only after checking it:
           the envelope is ok, sha256(pack_text) == pack_sha256, the _binary echo names the requested binary
           (resolved_by explicit), analysis_state is IdleState, the slice is complete, no byte in the slice is
           modified, and the view's sha256 was computed from the unchanged file. Any other answer writes nothing.
@@ -24,7 +24,7 @@ CLI (python bn_mcp_client.py <sub> ...)
   http://127.0.0.1:<port> and http://localhost:<port> are accepted (usage error otherwise). Connect timeout 5 s; read
   timeout 30 s for caps and --timeout for pack. Every request carries the server's per-run token (X-BN-MCP-Token),
   read from BN_MCP_TOKEN_FILE or the default per-user token file (see README.md).
-  A SEL that contains a path separator is made ABSOLUTE against the current directory before it is sent and before
+  A SEL that contains a path separator is made absolute against the current directory before it is sent and before
   the echo is compared. --out is resolved the same way; its directory is created when missing. An existing --out
   is replaced only with --overwrite; a directory, a link or a reparse point at --out is refused (exit 4) before any
   request is made. A 503 BUSY answer is retried up to --busy-retries times, --busy-sleep seconds apart.

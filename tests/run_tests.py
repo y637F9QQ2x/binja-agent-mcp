@@ -20,9 +20,9 @@ OPTIONAL INPUTS (environment variables; a test that needs a missing one is SKIPP
                           legacy routes and MCP tool names of the plugin under test with it.
 
 WHAT IT DOES
-  * Puts fake_bn/ FIRST on sys.path, so `import binaryninja` binds to the offline fake (fake_bn/binaryninja), never
+  * Puts fake_bn/ first on sys.path, so `import binaryninja` binds to the offline fake (fake_bn/binaryninja), never
     to a real Binary Ninja. No Binary Ninja and no network beyond 127.0.0.1 ephemeral ports.
-  * Imports the plugin's core/server/api modules through a SYNTHETIC parent package (default name 'bnmcp_live') whose
+  * Imports the plugin's core/server/api modules through a synthetic parent package (default name 'bnmcp_live') whose
     __path__ points at <plugin>/plugin, so plugin/__init__.py (the Binary Ninja UI glue) does not run there;
     test_plugin_glue executes it on its own, with a stand-in for binaryninjaui.
   * The backward-compatibility baseline (BN_MCP_TEST_BASELINE) is loaded the same way under 'bnmcp_base' from a

@@ -408,7 +408,7 @@ class LogHygieneTests(unittest.TestCase):
 
     def test_a_request_leaves_no_parameter_in_the_log(self):
         """Successful requests: neither the query string nor the body reaches the log (an error line may still name
-        the function or variable a FAILED request referred to)."""
+        the function or variable a failed request referred to)."""
         m = H.plugin_modules()
         H.reset_plugin_state(m)
         bn = H.ensure_fake()

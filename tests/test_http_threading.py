@@ -5,18 +5,18 @@
 # Not affiliated with or endorsed by Vector 35 Inc. This program comes with ABSOLUTELY NO WARRANTY.
 """The real threaded HTTP server (MCPServer / _MCPHTTPServer on 127.0.0.1:<ephemeral>) with fake views.
 
-Lock modes (for the legacy /decompile route AND the routes behind the bn_* tools that MCP clients call concurrently:
+Lock modes (for the legacy /decompile route and the routes behind the bn_* tools that MCP clients call concurrently:
 GET /x/decompile, GET /x/handlerSlice, POST /x/batch, and a mixed explicit + legacy request list), lock order, bounded
 waits (503 BUSY), legacy unbounded queueing, health paths, bind policy, POST routes, non-ASCII headers and 410 GONE
 behind a close.
 
 What the lock-mode tests can see: the fake's ACTIVITY counter sees only Function.hlil work. _BnProbe (test-local; the
 fake module is unchanged) adds the analysis_state / analysis_progress reads and a FileMetadata.raw stand-in, and
-records for each of them whether the reading request held its lock. http_server._dispatch LOCATES the binary
+records for each of them whether the reading request held its lock. http_server._dispatch locates the binary
 (registry facts only), takes the lock, and only then describes it (describe_view: the analysis state and the
 FileMetadata.raw hash), so every probed touchpoint must run with the request lock held: check_probe allows none
 outside it, and test_every_instrumented_bn_read_holds_the_request_lock is the full-serialization contract on the
-probed touchpoints (an earlier version resolved the binary before taking the lock; a regression FAILS here, it is
+probed touchpoints (an earlier version resolved the binary before taking the lock; a regression fails here, it is
 never skipped). BinaryView.start (the 409 AMBIGUOUS candidates) is probed only by
 test_ambiguous_candidates_read_their_start_under_each_view_lock. What no probe sees (FileMetadata.filename and the
 other plain fake attributes the registry reads) is not shown.
@@ -76,7 +76,7 @@ _Op = collections.namedtuple('_Op', 'what key locked in_impl')
 
 
 def _outside_lock(ops):
-    """The recorded ops that ran WITHOUT the request lock (none is allowed: not Function work, not an impl read, and
+    """The recorded ops that ran without the request lock (none is allowed: not Function work, not an impl read, and
     not one of the _METADATA_READS describe_view makes before the impl)."""
     return [o for o in ops if not o.locked]
 
@@ -111,7 +111,7 @@ class _BnProbe(object):
     analysis_progress reads, and FileMetadata.raw (a _ProbedRaw of the file's bytes: the raw property, its length /
     start and read()), whose presence also makes the plugin hash the loaded bytes in _loaded_content_sha as it does
     with real Binary Ninja (once per file session, so the first requests hash).
-    NOT probed (plain attributes in the fake): FileMetadata.filename / original_filename, BinaryView.start and the
+    Not probed (plain attributes in the fake): FileMetadata.filename / original_filename, BinaryView.start and the
     other view attributes the plugin reads. A claim built on this probe covers only the touchpoints above.
 
     A touchpoint reached from a request (a _dispatch frame on the stack) is recorded as an _Op: locked = the reading
@@ -119,7 +119,7 @@ class _BnProbe(object):
     the view's own RLock in per-view mode); in_impl = it runs inside the impl. It also enters self.activity (a fresh
     fake Activity, never the module ACTIVITY) for its duration, dwell_s longer for analysis_state, analysis_progress
     and raw.read so overlaps are observable. Touchpoints reached outside a request (the test thread's own
-    describe_view in check_echo) are neither recorded nor entered; self.ticks counts EVERY Function work tick, in a
+    describe_view in check_echo) are neither recorded nor entered; self.ticks counts every Function work tick, in a
     request or not, so a test can check that the probe saw every tick the module ACTIVITY counted.
     """
 
@@ -233,7 +233,7 @@ class _HttpBase(unittest.TestCase):
 
     def instrument(self, srv, views, dwell_s=0.0):
         """A _BnProbe on `views` (their classes are restored at cleanup). Call it after the views are registered and
-        BEFORE their first scoped request, so the first request of each file session hashes FileMetadata.raw."""
+        before their first scoped request, so the first request of each file session hashes FileMetadata.raw."""
         probe = _BnProbe(self.fb.Activity(), dwell_s)
         for v in views:
             lock = srv.ops.view_lock(srv.ops.describe_view(v, 'explicit')['view_id'])
@@ -394,15 +394,15 @@ class LockModeTests(_HttpBase):
 
     def test_every_instrumented_bn_read_holds_the_request_lock(self):
         """Contract (thread-safe HTTP server): in the default global mode one lock
-        serializes ALL Binary Ninja work, and in per-view mode a view's lock covers all Binary Ninja work on that view.
+        serializes all Binary Ninja work, and in per-view mode a view's lock covers all Binary Ninja work on that view.
         Measured on the _BnProbe touchpoints from a fresh server, so the first requests also hash FileMetadata.raw:
         40 mixed explicit + legacy requests; every probed touchpoint must run with its request lock held, and none
         may overlap another (global: none at all; per-view: none on the same view).
         Regression guard: an earlier http_server._dispatch resolved the binary
         (ops.resolve_binary / ops.describe_view: analysis_state, analysis_progress and, on a file session's first
-        request, the FileMetadata.raw hash) BEFORE it acquired the lock; the suite used to SKIP here with the counts
+        request, the FileMetadata.raw hash) before it acquired the lock; the suite used to skip here with the counts
         (92-112 unlocked reads, up to 19 probed touchpoints at once). _dispatch now locates the binary, locks, then
-        describes it: any probed read outside the lock FAILS this test (it is never skipped)."""
+        describes it: any probed read outside the lock fails this test (it is never skipped)."""
         for mode, cfg in (('global', {}), ('per-view', {'lock_mode': 'per-view', 'max_inflight': 8})):
             with self.subTest(lock_mode=mode):
                 srv, a, b = self.two_view_server(0.02, prefix=mode + '-', **cfg)
@@ -433,7 +433,7 @@ class LockModeTests(_HttpBase):
 
     def test_lock_order_waiters_on_one_view_do_not_starve_another_view(self):
         """per-view: while one request holds view A (blocked inside Binary Ninja work) and 8 more queue on A, a request
-        on view B must still be served: the view lock is taken BEFORE the in-flight slot (8 slots), so requests queued
+        on view B must still be served: the view lock is taken before the in-flight slot (8 slots), so requests queued
         on A hold no slot. With the opposite order the 9 A requests would hold all 8 slots and B would wait."""
         a = self.view('a', 'foo.dll', 'A')
         b = self.view('b', 'bar.dll', 'B')
@@ -483,9 +483,9 @@ class LockModeTests(_HttpBase):
 
     def test_ambiguous_candidates_read_their_start_under_each_view_lock(self):
         """A 409 AMBIGUOUS over HTTP (two views named foo.dll): each candidate's start address (BinaryView.start, the
-        one Binary Ninja read the locating phase makes) is read with THAT view's request lock held (global: the one
+        one Binary Ninja read the locating phase makes) is read with that view's request lock held (global: the one
         lock; per-view: the view's own). A candidate whose lock another holder keeps past lock_wait_s is listed with
-        start None within that ONE budget (the request neither waits longer nor reads it unlocked)."""
+        start None within that one budget (the request neither waits longer nor reads it unlocked)."""
         for mode, cfg in (('global', {}), ('per-view', {'lock_mode': 'per-view'})):
             with self.subTest(lock_mode=mode):
                 srv, a, b = self.two_view_server(0.0, prefix=mode + '-', lock_wait_s=0.5, **cfg)
@@ -522,7 +522,7 @@ class LockModeTests(_HttpBase):
 
     def test_scope_exempt_select_binary_makes_no_probed_bn_read(self):
         """/selectBinary takes no view lock (SCOPE_EXEMPT), so it must not read Binary Ninja analysis state or the
-        loaded bytes either: a strict 'view:<id>' / '#<n>' selection only LOCATES the view. The scoped request after
+        loaded bytes either: a strict 'view:<id>' / '#<n>' selection only locates the view. The scoped request after
         it still hashes FileMetadata.raw under its lock (the selection did not take the file session's first hash)."""
         for mode, cfg in (('global', {}), ('per-view', {'lock_mode': 'per-view'})):
             with self.subTest(lock_mode=mode):
@@ -617,7 +617,7 @@ class BindTests(_HttpBase):
             self.assertEqual(srv.socket.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT), 0, 'SO_REUSEPORT is set')
 
     def test_default_bind_policy_refuses_a_second_listener(self):
-        """A second bind of a LISTENING port must fail on every platform (check_bind_options shows the options it
+        """A second bind of a listening port must fail on every platform (check_bind_options shows the options it
         relies on). If this ever stops raising, report it; do not weaken the policy."""
         s1 = self.server()
         self.check_bind_options(s1.mcp.server)
