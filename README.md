@@ -1,10 +1,9 @@
 # binja-agent-mcp
 
-binja-agent-mcp is an MCP (Model Context Protocol) server for Binary Ninja, built for LLM agents.
-
-binja-agent-mcp lets an MCP client (Claude Code, Claude Desktop, Cursor and others) work with the binaries open in
-a Binary Ninja that runs on the same computer: find functions, read decompiled code, follow cross-references and
-calls, query data flow, and add names, types and comments.
+binja-agent-mcp is an MCP (Model Context Protocol) server for Binary Ninja, built for LLM agents. It lets an MCP
+client (Claude Code, Claude Desktop, Cursor and others) work with the binaries open in a Binary Ninja that runs on
+the same computer: find functions, read decompiled code, follow cross-references and calls, query data flow, and
+add names, types and comments.
 
 Status: preview. Version 1.0.0 has been tested with the offline test suite only (against a fake `binaryninja`
 module), not inside Binary Ninja. See [Tests](#tests) for the live checks that are still to be done, and
@@ -388,18 +387,18 @@ needed (https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-searc
 
 ### Clients that load every definition upfront
 
-Such clients pay for all registered tools on every request. Use `core`, or list exactly the tools you need. The tool
-search documentation above also states that tool selection accuracy degrades once more than 30 to 50 tools are
-available. `analysis` (50 tools) is at the upper end of that range; for a smaller set, start from `core` and add the
-tools you use (`BN_MCP_TOOLS=core,bn_cfg,bn_sinks`).
+A client that loads every definition upfront pays for all registered tools on every request. Use `core`, or list
+exactly the tools you need. The tool search documentation above also states that tool selection accuracy degrades
+once more than 30 to 50 tools are available. `analysis` (50 tools) is at the upper end of that range; for a smaller
+set, start from `core` and add the tools you use (`BN_MCP_TOOLS=core,bn_cfg,bn_sinks`).
 
 ### Default tool set
 
-`core` is the default because a client that loads all definitions upfront pays for every tool: it is the smallest set
-that covers the common reverse-engineering loop. Prompts and scripts written for upstream tool names keep working with
-`BN_MCP_TOOLSET=upstream` or `full`: the 53 names keep their upstream parameters, with an optional `binary` where it
-applies, optional paging parameters on `decompile_function`, `get_il` and `fetch_disassembly`, and `save_to_file`
-defaulting to false in `patch_bytes` (upstream defaulted to true).
+`core` is the default because it is the smallest set that covers the common reverse-engineering loop, and a client
+that loads all definitions upfront pays for every tool. Prompts and scripts written for upstream tool names keep
+working with `BN_MCP_TOOLSET=upstream` or `full`: the 53 names keep their upstream parameters, with an optional
+`binary` where it applies, optional paging parameters on `decompile_function`, `get_il` and `fetch_disassembly`,
+and `save_to_file` defaulting to false in `patch_bytes` (upstream defaulted to true).
 
 ### Choosing tools
 
@@ -494,10 +493,10 @@ you point `BN_MCP_TOKEN_FILE` elsewhere, choose a folder that only you can read.
 
 ### What the checks protect against
 
-Web pages you visit (cross-site requests and DNS rebinding), and other OS users on the same computer, who cannot
-read your token file: they can neither read the analysis nor change it. Without these checks, a web page that the
-browser lets reach `127.0.0.1` could read the answers and trigger the GET routes that change the analysis (for
-example `/patch`, `/renameVariable` and `/retypeVariable`).
+The checks protect against web pages you visit (cross-site requests and DNS rebinding) and against other OS users on
+the same computer, who cannot read your token file: they can neither read the analysis nor change it. Without these
+checks, a web page that the browser lets reach `127.0.0.1` could read the answers and trigger the GET routes that
+change the analysis (for example `/patch`, `/renameVariable` and `/retypeVariable`).
 
 ### What the checks do not protect against
 
@@ -616,8 +615,6 @@ build and a public sample binary; they have not been done, and the status stays 
 
 ## Related projects
 
-Related repositories:
-
 - [windows-research-suite](https://github.com/y637F9QQ2x/windows-research-suite): this plugin and its sibling tools
   in one clone (git submodules), with a guide to which tool fits which task.
 - [windbg-hyperv-mcp](https://github.com/y637F9QQ2x/windbg-hyperv-mcp): an MCP server for Windows kernel and
@@ -633,7 +630,7 @@ Related repositories:
 - [agent-root-lock](https://github.com/y637F9QQ2x/agent-root-lock): a PowerShell script that adds one NTFS deny entry
   to a repository root, so that an AI coding agent cannot create files or folders directly in it.
 
-Blog: [y637f9qq2x.com](https://y637f9qq2x.com).
+The author's blog: [y637f9qq2x.com](https://y637f9qq2x.com).
 
 ## Credits and license
 
