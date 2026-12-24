@@ -394,11 +394,10 @@ set, start from `core` and add the tools you use (`BN_MCP_TOOLS=core,bn_cfg,bn_s
 
 ### Default tool set
 
-`core` is the default because it is the smallest set that covers the common reverse-engineering loop, and a client
-that loads all definitions upfront pays for every tool. Prompts and scripts written for upstream tool names keep
-working with `BN_MCP_TOOLSET=upstream` or `full`: the 53 names keep their upstream parameters, with an optional
-`binary` where it applies, optional paging parameters on `decompile_function`, `get_il` and `fetch_disassembly`,
-and `save_to_file` defaulting to false in `patch_bytes` (upstream defaulted to true).
+`core` is the default because it is the smallest set that covers the common reverse-engineering loop. Prompts and
+scripts written for upstream tool names keep working with `BN_MCP_TOOLSET=upstream` or `full`: the 53 names keep their
+upstream parameters, with an optional `binary` where it applies, optional paging parameters on `decompile_function`,
+`get_il` and `fetch_disassembly`, and `save_to_file` defaulting to false in `patch_bytes` (upstream defaulted to true).
 
 ### Choosing tools
 
