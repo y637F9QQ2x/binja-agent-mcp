@@ -56,7 +56,7 @@ runs them.
   - `enums.py`: the enumerations, as `enum.IntEnum` (`AnalysisState.IdleState == 2`).
   - `binaryview.py`: the object model and a fixed test program (`main`, `helper`, `leaf`, `dispatch` with a diamond
     CFG, `slice_target` with a phi cycle, two functions named `dup`, `values_fn`, `getinput`, imports, strings, a data
-    symbol and a struct type). Rendering derives from the current bytes, so a patch changes disassembly and HLIL.
+    symbol and a struct type). The fake renders from the current bytes, so a patch changes disassembly and HLIL.
     `ACTIVITY` counts concurrent simulated Binary Ninja work per view; `save()` only records the call.
   - The fake's views compare by identity. Binary Ninja's `BinaryView` compares and hashes by its core handle and
     creates a new Python wrapper per call; `test_plugin_glue` models that with a test-local wrapper class.

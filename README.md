@@ -1,12 +1,12 @@
 # binja-agent-mcp
 
-An MCP (Model Context Protocol) server for Binary Ninja, built for LLM agents.
+binja-agent-mcp is an MCP (Model Context Protocol) server for Binary Ninja, built for LLM agents.
 
 binja-agent-mcp lets an MCP client (Claude Code, Claude Desktop, Cursor and others) work with the binaries open in
 a Binary Ninja that runs on the same computer: find functions, read decompiled code, follow cross-references and
 calls, query data flow, and add names, types and comments.
 
-**Status: preview.** This release has been tested with the offline test suite only (against a fake `binaryninja`
+Status: preview. Version 1.0.0 has been tested with the offline test suite only (against a fake `binaryninja`
 module), not inside Binary Ninja. See [Tests](#tests) for the live checks that are still to be done, and
 [Limitations](#limitations).
 
@@ -41,36 +41,34 @@ It has two parts:
 
 ## What it changes compared with upstream
 
-- **Tool sets.** The bridge registers only the tools of one tool set: `core` (25 tools, the default), `analysis`
-  (50), `upstream` (the 53 upstream tool names) or `full` (86), or an explicit list. See
+- The bridge registers only the tools of one tool set: `core` (25 tools, the default), `analysis` (50), `upstream`
+  (the 53 upstream tool names) or `full` (86), or an explicit list. See
   [Tool count and context cost](#tool-count-and-context-cost).
-- **Bounded answers.** No tool answer is longer than 48,000 characters, and the `bn_*` tools use small default
-  pages. Long answers are paged, cut with an explicit marker, or refused with a structured `REFUSED_SIZE` answer.
-- **Authenticated localhost requests.** The plugin checks the `Host` header, refuses requests from web pages and
-  requires a per-run token. Upstream sent `Access-Control-Allow-Origin: *` with every answer and had none of these
-  checks. See [Security and trust model](#security-and-trust-model).
-- **33 additional `bn_*` tools**: paged code at every IL level, as assembly and as Pseudo C, IL search that states
-  its coverage, paged cross-references,
-  SSA definitions and uses, backward and interprocedural slices, value sets, branch dependence, CFG, dominators and
-  reachability, callers, callees and call paths, return-value checks, call sites of selected APIs and whether a
-  check call dominates them, uninitialized reads, stack frames, a context pack for one function
-  (`bn_handler_slice`), MIDL/NDR format-string decoding, indirect-call targets, bytes with patch information, entity
-  resolution, server, binary, function and debug-info status, exact integer arithmetic, a batch tool, and loading
-  and closing binaries.
-- **Per-call binary selection.** Tools that work on a binary take an optional `binary` selector (`view:<id>`, a
-  sha256, an absolute path or a unique file name; `list_binaries` shows the selectors of each open binary), so
-  several binaries can be queried without switching the global selection. Every scoped answer says which binary
-  answered (`_binary`).
-- **Structured errors**: 400 `BAD_ARGUMENT`, 401 `UNAUTHORIZED`, 403 `POLICY`, 404 `NOT_FOUND` (with `available`),
+- No tool answer is longer than 48,000 characters, and the `bn_*` tools use small default pages. Long answers are
+  paged, cut with an explicit marker, or refused with a structured `REFUSED_SIZE` answer.
+- The plugin checks the `Host` header, refuses requests from web pages, requires a per-run token and sends no
+  `Access-Control-Allow-Origin` header (upstream v1.1.0 sends `*`). See
+  [Security and trust model](#security-and-trust-model).
+- 33 `bn_*` tools are added: paged code at every IL level, as assembly and as Pseudo C, IL search that states its
+  coverage, paged cross-references, SSA definitions and uses, backward and interprocedural slices, value sets, branch
+  dependence, CFG, dominators and reachability, callers, callees and call paths, return-value checks, call sites of
+  selected APIs and whether a check call dominates them, uninitialized reads, stack frames, a context pack for one
+  function (`bn_handler_slice`), MIDL/NDR format-string decoding, indirect-call targets, bytes with patch information,
+  entity resolution, server, binary, function and debug-info status, exact integer arithmetic, a batch tool, and
+  loading and closing binaries.
+- Tools that work on a binary take an optional `binary` selector (`view:<id>`, a sha256, an absolute path or a unique
+  file name; `list_binaries` shows the selectors of each open binary), so several binaries can be queried without
+  switching the global selection. Every scoped answer says which binary answered (`_binary`).
+- Errors are structured: 400 `BAD_ARGUMENT`, 401 `UNAUTHORIZED`, 403 `POLICY`, 404 `NOT_FOUND` (with `available`),
   409 `AMBIGUOUS` (with `candidates`), 410 `GONE`, 413 `REFUSED_SIZE`, 422 `NO_IL` / `NO_FUNCTIONS_SCANNED` /
   `REFUSED_COMPLEXITY`, 501, 503 `BUSY`.
-- **A concurrent HTTP server** (one thread per connection). By default one global lock serializes the Binary Ninja
+- The HTTP server is concurrent (one thread per connection). By default one global lock serializes the Binary Ninja
   work of every request that reads or changes a binary, and of the two load routes.
-- **Changed defaults.** The server does not start by itself, the plugin shows no message boxes, MCP client
+- Several defaults changed: the server does not start by itself, the plugin shows no message boxes, MCP client
   configuration files are written only when you ask for it, and `patch_bytes` never writes to disk unless Binary
   Ninja runs with `BN_MCP_ALLOW_SAVE=1`.
-- **Refusals for text that a hostile binary can plant.** Loads refuse network and device paths, and C declarations
-  may not name a file with `#include` (see [Security and trust model](#security-and-trust-model)).
+- Two refusals cover text that a hostile binary can plant: loads refuse network and device paths, and C
+  declarations may not name a file with `#include` (see [Security and trust model](#security-and-trust-model)).
 
 [CHANGES-FROM-UPSTREAM.md](CHANGES-FROM-UPSTREAM.md) lists every change, file by file.
 
@@ -79,12 +77,14 @@ It has two parts:
 - Binary Ninja with a license for an edition that runs plugins. The free edition has "No API / plugin access"
   (https://binary.ninja/free/). Your Binary Ninja license governs how you may use it
   (https://docs.binary.ninja/about/license.html).
-- This release was written against the Binary Ninja 6.0 Python API. `plugin.json` keeps upstream's
+- Version 1.0.0 was written against the Binary Ninja 6.0 Python API. `plugin.json` keeps upstream's
   `minimumbinaryninjaversion` (build 4000), but builds earlier than 6.0 are untested.
 - Python 3.10 or later for the bridge, with the packages in `binja_agent_mcp/bridge/requirements.txt`
   (`mcp==1.27.2`, the version the bridge was tested with, `requests>=2.32.3`, and `pydantic-settings==2.14.2`,
   because later versions print a warning on every bridge start). `bn_mcp_client.py` and `tools/smoke_test.py` need
   only the standard library; `tools/measure_tool_definitions.py` also needs `mcp`.
+- The upstream "Binary Ninja MCP" from the Plugin Manager must not be installed at the same time: both register the
+  same "MCP Server" menu and port 9009.
 
 ## Quick start
 
@@ -142,10 +142,9 @@ these next steps, with the real paths of your installation:
    `python bn_mcp_client.py caps --strict` in the repository folder: it exits 0 when the server answered and
    accepted the token. If something does not work, see [Troubleshooting](#troubleshooting).
 
-Do not install the upstream "Binary Ninja MCP" from the Plugin Manager at the same time: both register the same
-"MCP Server" menu and port 9009.
+### Installer options
 
-**The installer** (`binja_agent_mcp/scripts/mcp_client_installer.py`, run from the repository folder):
+Run `binja_agent_mcp/scripts/mcp_client_installer.py` from the repository folder:
 
 ```
 python binja_agent_mcp/scripts/mcp_client_installer.py --install       # add the entries, then print the next steps
@@ -186,8 +185,7 @@ python binja_agent_mcp/scripts/mcp_client_installer.py --install --claude-code
 2. Make the folder `binja_agent_mcp` a Binary Ninja user plugin. The user plugin folders are those listed in the
    Binary Ninja documentation (https://docs.binary.ninja/guide/plugins.html); in Binary Ninja, the menu
    **Plugins > Open Plugin Folder** opens yours. A link keeps the plugin in step with the repository; a copy works
-   too. Run these commands in the repository folder; the first command of each creates the plugin folder if it does
-   not exist yet.
+   too. Run these commands in the repository folder:
 
    ```
    # Windows (PowerShell)
@@ -206,9 +204,6 @@ python binja_agent_mcp/scripts/mcp_client_installer.py --install --claude-code
    mkdir -p "$HOME/.binaryninja/plugins"
    ln -s "$PWD/binja_agent_mcp" "$HOME/.binaryninja/plugins/binja_agent_mcp"
    ```
-
-   Do not install the upstream "Binary Ninja MCP" from the Plugin Manager at the same time: both register the same
-   "MCP Server" menu and port 9009.
 
 3. Create the bridge's Python environment:
 
@@ -248,10 +243,9 @@ python binja_agent_mcp/scripts/mcp_client_installer.py --install --claude-code
 
    Use the bridge from this repository: the upstream bridge does not send the token and is refused (401).
 
-5. Restart Binary Ninja, then start the server: menu **Plugins > MCP Server > Start MCP Server**, or the "MCP:
-   Stopped" button in the status bar. The menu item is a global command, so it needs no open binary (on builds
-   without `PluginCommand.register_global` it is enabled only while a binary is open). To start the server every
-   time the plugin loads, do one of these (both are off by default):
+5. Restart Binary Ninja and start the server as in step 2 of [Quick start](#quick-start). The menu item is a global
+   command, so it needs no open binary (on builds without `PluginCommand.register_global` it is enabled only while a
+   binary is open). To start the server every time the plugin loads, do one of these (both are off by default):
 
    - turn on the Binary Ninja setting **Start the MCP server when Binary Ninja starts**
      (`binja_agent_mcp.autostart`, in Settings under "binja-agent-mcp"; it exists in the user scope only, so a project
@@ -294,7 +288,7 @@ token.
 - `bn_mcp_client.py pack --binary <path> --function <name> --out <file>` writes one function's context pack to a
   file only after it checked the pack (its sha256, the binary that answered, finished analysis, a complete slice
   and no modified bytes). See the docstring at the top of `bn_mcp_client.py`.
-- The HTTP API can be called directly. Every request needs the token (see
+- The HTTP API can be called directly, with the token in the `X-BN-MCP-Token` header (see
   [Security and trust model](#security-and-trust-model)):
 
   ```
@@ -357,11 +351,13 @@ server always binds `127.0.0.1:9009`; no variable changes the address or the por
 Every MCP tool has a definition (name, description and input schema) that the client sends to the model. How much
 of the context window those definitions use depends on the tool set and on the client.
 
-**Measured definition size per tool set.** Characters of the `tools/list` result as the bridge serializes it
-(compact JSON), measured on 2026-11-29 with `tools/measure_tool_definitions.py` and mcp 1.27.2 (the bridge's own
-`--list-tools` flag prints the same numbers). The token column is characters divided by 4, rounded to the nearest
-hundred: a rough estimate, because the real count depends on the model's tokenizer and on how the client wraps tool
-definitions. A test (`test_toolsets.py`) fails when this table no longer matches the code.
+### Definition size per tool set
+
+The table counts the characters of the `tools/list` result as the bridge serializes it (compact JSON), measured on
+2026-11-29 with `tools/measure_tool_definitions.py` and mcp 1.27.2 (the bridge's own `--list-tools` flag prints the
+same numbers). The token column is characters divided by 4, rounded to the nearest hundred: a rough estimate, because
+the real count depends on the model's tokenizer and on how the client wraps tool definitions. A test
+(`test_toolsets.py`) fails when this table no longer matches the code.
 
 | Tool set | Tools | Characters | About tokens | For |
 |---|---|---|---|---|
@@ -381,34 +377,43 @@ short description for the `binary` parameter ("selector from list_binaries"), wi
 once, in the `list_binaries` description and in the server instruction. As a result the `upstream` set is about 13
 percent smaller than upstream's own definitions, although it adds a `binary` parameter to 49 of the 53 tools.
 
-**Clients that load tool definitions on demand.** Claude Code uses tool search by default: "Only tool names and
+### Clients that load definitions on demand
+
+Claude Code uses tool search by default: "Only tool names and
 server instructions load at session start", and a tool's full definition is loaded when Claude needs it
 (https://code.claude.com/docs/en/mcp, "Scale with MCP tool search"; `ENABLE_TOOL_SEARCH=false` turns this off). On
 the Anthropic API, tools marked `defer_loading: true` are found with the tool search tool and loaded only when
 needed (https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool). With such a client, even
 `full` costs little context until a tool is used.
 
-**Clients that load every definition upfront** pay for all registered tools on every request. Use `core`, or list
-exactly the tools you need. The tool search documentation above also states that tool selection accuracy degrades
-once more than 30 to 50 tools are available. `analysis` (50 tools) is at the upper end of that range; for a smaller
-set, start from `core` and add the tools you use (`BN_MCP_TOOLS=core,bn_cfg,bn_sinks`).
+### Clients that load every definition upfront
 
-**Why `core` is the default.** A client that loads all definitions upfront pays for every tool, so the default is
-the smallest set that covers the common reverse-engineering loop. Prompts and scripts written for upstream tool
-names keep working with `BN_MCP_TOOLSET=upstream` or `full`: the 53 names keep their upstream parameters, with an
-optional `binary` where it applies, optional paging parameters on `decompile_function`, `get_il` and
-`fetch_disassembly`, and `save_to_file` defaulting to false in `patch_bytes` (upstream defaulted to true).
+Such clients pay for all registered tools on every request. Use `core`, or list exactly the tools you need. The tool
+search documentation above also states that tool selection accuracy degrades once more than 30 to 50 tools are
+available. `analysis` (50 tools) is at the upper end of that range; for a smaller set, start from `core` and add the
+tools you use (`BN_MCP_TOOLS=core,bn_cfg,bn_sinks`).
 
-**Choosing tools.** `BN_MCP_TOOLSET` picks a set. `BN_MCP_TOOLS` is an explicit comma-separated list instead: tool
-names and set names, and `-name` removes a tool, applied left to right, for example `core,bn_cfg,bn_sinks` or
-`full,-patch_bytes`. An unknown name, a list that selects nothing, or both variables set at once stops the bridge
-with an error message instead of guessing. `--list-tools` (add `--json` for one JSON line) prints the selected tools
-and their sizes without starting the server.
+### Default tool set
 
-**Overlapping tools.** Some upstream tools and `bn_*` tools do the same job. `core` keeps one of each pair: the one
-whose output is paged or bounded by default. In `upstream` and `full` both are present, and each description has a
-`See also:` line that names its twin and says how it differs (lines that name a tool outside the selected set are
-removed from the description).
+`core` is the default because a client that loads all definitions upfront pays for every tool: it is the smallest set
+that covers the common reverse-engineering loop. Prompts and scripts written for upstream tool names keep working with
+`BN_MCP_TOOLSET=upstream` or `full`: the 53 names keep their upstream parameters, with an optional `binary` where it
+applies, optional paging parameters on `decompile_function`, `get_il` and `fetch_disassembly`, and `save_to_file`
+defaulting to false in `patch_bytes` (upstream defaulted to true).
+
+### Choosing tools
+
+`BN_MCP_TOOLSET` picks a set. `BN_MCP_TOOLS` is an explicit comma-separated list instead: tool names and set names,
+and `-name` removes a tool, applied left to right, for example `core,bn_cfg,bn_sinks` or `full,-patch_bytes`. An
+unknown name, a list that selects nothing, or both variables set at once stops the bridge with an error message
+instead of guessing. `--list-tools` (add `--json` for one JSON line) prints the selected tools and their sizes without
+starting the server.
+
+### Overlapping tools
+
+Some upstream tools and `bn_*` tools do the same job. `core` keeps one of each pair: the one whose output is paged or
+bounded by default. In `upstream` and `full` both are present, and each description has a `See also:` line that names
+its twin and says how it differs (lines that name a tool outside the selected set are removed from the description).
 
 | Upstream tool | Overlaps with | In `core` |
 |---|---|---|
@@ -423,7 +428,9 @@ removed from the description).
 | `rename_multi_variables` | `rename_single_variable` | `rename_single_variable` |
 | `list_all_strings`, `list_strings` | `list_strings_filter` | `list_strings_filter` |
 
-**Answers cost more context than definitions.** Claude Code documents these limits for one MCP tool result
+### Answer size limits
+
+Answers cost more context than definitions. Claude Code documents these limits for one MCP tool result
 (https://code.claude.com/docs/en/mcp, "MCP output limits and warnings", read 2026-11-18): its transcript viewer
 warns above 10,000 tokens; a text result longer than 50,000 characters, or above `MAX_MCP_OUTPUT_TOKENS` (default
 25,000 tokens), is saved to a file and replaced by a reference to it. So:
@@ -449,13 +456,18 @@ warns above 10,000 tokens; a text result longer than 50,000 characters, or above
 
 ## Security and trust model
 
-**Where it listens.** The plugin's HTTP server binds `127.0.0.1:9009` only, so it cannot be reached from the
-network. Do not forward, proxy or tunnel the port. The bridge sends its requests only to that loopback address and
-never through an HTTP proxy: it ignores `HTTP_PROXY` and the other proxy variables, which would otherwise route the
-token and every answer through the proxy.
+To report a vulnerability, follow [SECURITY.md](SECURITY.md).
 
-**Who may call it.** Every request passes three checks before any Binary Ninja work
-(`binja_agent_mcp/plugin/core/local_auth.py`):
+### Listening address
+
+The plugin's HTTP server binds `127.0.0.1:9009` only, so it cannot be reached from the network. Do not forward, proxy
+or tunnel the port. The bridge sends its requests only to that loopback address and never through an HTTP proxy: it
+ignores `HTTP_PROXY` and the other proxy variables, which would otherwise route the token and every answer through the
+proxy.
+
+### Request checks
+
+Every request passes three checks before any Binary Ninja work (`binja_agent_mcp/plugin/core/local_auth.py`):
 
 1. **Host allowlist.** The `Host` header must be `127.0.0.1:9009` or `localhost:9009`. A web page that uses DNS
    rebinding reaches `127.0.0.1` under its own host name, so its requests are refused (403 `FORBIDDEN_HOST`).
@@ -480,13 +492,14 @@ its folder; by default the user profile, which holds `%LOCALAPPDATA%`, gives acc
 Administrators. If other accounts were granted access to that folder (check with `icacls "%LOCALAPPDATA%"`), or if
 you point `BN_MCP_TOKEN_FILE` elsewhere, choose a folder that only you can read.
 
-**What the checks protect against.** Web pages you visit (cross-site requests and DNS rebinding), and other OS
-users on the same computer, who cannot read your token file: they can neither read the analysis nor change it.
-Upstream had no such checks and sent `Access-Control-Allow-Origin: *`, so any web page that the browser let reach
-`127.0.0.1` could read its answers and trigger its GET routes that change the analysis (for example `/patch`,
-`/renameVariable` and `/retypeVariable`).
+### What the checks protect against
 
-**What they do not protect against.**
+Web pages you visit (cross-site requests and DNS rebinding), and other OS users on the same computer, who cannot
+read your token file: they can neither read the analysis nor change it. Without these checks, a web page that the
+browser lets reach `127.0.0.1` could read the answers and trigger the GET routes that change the analysis (for
+example `/patch`, `/renameVariable` and `/retypeVariable`).
+
+### What the checks do not protect against
 
 - Software that runs as your own OS user: it can read the token file, and it could control Binary Ninja directly
   anyway. Treat the bridge like any other tool that you let an agent run.
@@ -499,28 +512,34 @@ Upstream had no such checks and sent `Access-Control-Allow-Origin: *`, so any we
   requests and can send forged answers to the agent. It gets no valid token, because only a server that holds the
   port writes one. Binary Ninja logs an error when the plugin cannot bind the port; that is the sign to look for.
 
-**What a caller with the token can do.** Read everything Binary Ninja has loaded; make Binary Ninja open files your
-OS user can read (`bn_load_binary`, `/load`; at most 8 at a time); change the analysis in memory (rename, retype,
-comments, function creation, `patch_bytes`). The file on disk is written only by `patch_bytes(save_to_file=true)`,
-and only when Binary Ninja runs with `BN_MCP_ALLOW_SAVE=1`; it is refused for a view opened from a `.bndb`
-database, because saving would write the raw patched image over the database. On macOS, a saved file is also
-re-signed with an ad-hoc signature (`codesign --remove-signature`, then `codesign -f -s -`), as upstream did.
+### What a token holder can do
 
-**Untrusted input reaches the model.** Strings, symbol names and comments in an analyzed binary become part of tool
-answers, so a hostile binary can contain text written to steer an agent. Review what an agent proposes before you
-act on it, and keep write tools out of the tool set (`BN_MCP_TOOLS`) when you analyze files you do not trust. Two
-refusals close paths that such text could use to reach the network:
+A caller with the token can read everything Binary Ninja has loaded; make Binary Ninja open files your OS user can
+read (`bn_load_binary`, `/load`; at most 8 at a time); change the analysis in memory (rename, retype, comments,
+function creation, `patch_bytes`). The file on disk is written only by `patch_bytes(save_to_file=true)`, and only when
+Binary Ninja runs with `BN_MCP_ALLOW_SAVE=1`; it is refused for a view opened from a `.bndb` database, because saving
+would write the raw patched image over the database. On macOS, a saved file is also re-signed with an ad-hoc signature
+(`codesign --remove-signature`, then `codesign -f -s -`), as upstream did.
 
-- **Network and device paths.** On Windows, even testing whether `\\host\share\file` exists makes the computer
+### Text from analyzed binaries
+
+Strings, symbol names and comments in an analyzed binary become part of tool answers, so a hostile binary can contain
+text written to steer an agent. Review what an agent proposes before you act on it, and keep write tools out of the
+tool set (`BN_MCP_TOOLS`) when you analyze files you do not trust. Two refusals close paths that such text could use
+to reach the network:
+
+- Network and device paths. On Windows, even testing whether `\\host\share\file` exists makes the computer
   connect to that host and authenticate with your Windows credentials. Loads therefore check the path as text first
   and refuse UNC paths, device paths (`\\.\`, `\\?\`, `\??\`) and files on network drives (403 `POLICY`), before any
   file-system call; the real path of a junction or link is checked again. `BN_MCP_ALLOW_NETWORK_PATHS=1` allows
   UNC paths and network drives, never device paths.
-- **Files named in C text.** Binary Ninja's type parser preprocesses the C text of `declare_c_type`, `define_types`,
+- Files named in C text. Binary Ninja's type parser preprocesses the C text of `declare_c_type`, `define_types`,
   `set_function_prototype` and the retype tools, and reads every file an `#include` names. Text with `#include`,
   `#include_next`, `#import`, `#embed` or `__has_include` is refused (403 `POLICY`); declare the types themselves.
 
-**Other effects on your system.** The plugin writes MCP client configuration files only when you run the installer
+### Other effects on the system
+
+The plugin writes MCP client configuration files only when you run the installer
 or set `BN_MCP_AUTO_SETUP=1`; the installer runs Claude Code's `claude` command only with `--claude-code`. The bridge
 connects only to `BN_MCP_URL`. Nothing in this repository sends data anywhere else; the only downloads are the
 `pip install` runs (step 3 of [Manual install](#manual-install-without-the-installer), the installer, or
@@ -529,16 +548,13 @@ installs a service or a scheduled task. Request bodies and query strings are not
 one debug-level line per request names the method, the path and the status. An error line can still name what a
 failed request referred to, for example `Could not find function: <name>`.
 
-**Reporting a vulnerability.** See [SECURITY.md](SECURITY.md).
-
 ## Limitations
 
-- Preview: the plugin has not been run inside Binary Ninja yet (see [Tests](#tests)). The fake `binaryninja` module
-  models only the API the plugin uses; it is not Binary Ninja, so a difference between the fake and a real Binary
-  Ninja can hide a defect.
-- The suite was run on Windows only; the CI workflow is its first run on macOS and Linux.
+- The fake `binaryninja` module models only the API the plugin uses, so a difference from a real Binary Ninja can
+  hide a defect (see [Tests](#tests)).
+- The suite was run locally on Windows only; macOS and Linux runs come from the CI workflow.
 - The analysis tools report what Binary Ninja's static analysis shows. Dominance, slices, value sets and "unchecked"
-  results are hints that can miss behaviour; each such tool lists its blind spots in its answer.
+  results are hints that can miss behaviour; each such tool lists in its answer the cases it does not cover.
 - `bn_il_search` builds the IL of each function it searches unless `generate=false`. Its time budget is checked
   between functions and between statements, so building the IL of one very large function can run past it.
 - `per-view` lock mode lets requests for different binaries run at the same time. Binary Ninja documents no
@@ -572,8 +588,10 @@ no longer names commit `d8a2709df69ff475d6be6366c2eec733663b008b`); its results 
 page. The local result (Windows only) is in [tests/README.md](tests/README.md#result), which also describes each
 test module.
 
-**Live checks (to do before this release leaves preview).** The suite cannot show how the plugin behaves inside
-Binary Ninja. With a public sample binary, on a real Binary Ninja build:
+### Live checks not yet run
+
+The offline suite cannot show how the plugin behaves inside Binary Ninja. These checks need a real Binary Ninja
+build and a public sample binary; they have not been done, and the status stays preview until they pass:
 
 1. Start the server from the menu with no binary open, and from the status-bar button.
 2. Open two binaries in two UI tabs; `list_binaries` shows both. Close one tab; it leaves the list within 2 seconds.
@@ -598,7 +616,7 @@ Binary Ninja. With a public sample binary, on a real Binary Ninja build:
 
 ## Related projects
 
-Other repositories by the same author:
+Related repositories:
 
 - [windows-research-suite](https://github.com/y637F9QQ2x/windows-research-suite): this plugin and its sibling tools
   in one clone (git submodules), with a guide to which tool fits which task.
@@ -615,7 +633,7 @@ Other repositories by the same author:
 - [agent-root-lock](https://github.com/y637F9QQ2x/agent-root-lock): a PowerShell script that adds one NTFS deny entry
   to a repository root, so that an AI coding agent cannot create files or folders directly in it.
 
-The author's blog: [y637f9qq2x.com](https://y637f9qq2x.com).
+Blog: [y637f9qq2x.com](https://y637f9qq2x.com).
 
 ## Credits and license
 

@@ -16,8 +16,7 @@ Please report a vulnerability privately, through GitHub's private vulnerability 
 Include the binja-agent-mcp version, your operating system and Binary Ninja build, the steps that reproduce the
 problem, and what an attacker gains (for example: who can send the request, and what it reads or changes).
 
-This project is maintained by one person. Reports are answered as time allows; there is no guaranteed response
-time.
+This project is maintained by one person. Reports are answered as time allows, with no fixed response time.
 
 ## Scope
 
