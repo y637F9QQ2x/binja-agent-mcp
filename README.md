@@ -550,7 +550,7 @@ failed request referred to, for example `Could not find function: <name>`.
 
 - The fake `binaryninja` module models only the API the plugin uses, so a difference from a real Binary Ninja can
   hide a defect (see [Tests](#tests)).
-- The suite was run locally on Windows only; macOS and Linux runs come from the CI workflow.
+- The suite was run locally on Windows only; Linux runs come from the CI workflow.
 - The analysis tools report what Binary Ninja's static analysis shows. Dominance, slices, value sets and "unchecked"
   results are hints that can miss behaviour; each such tool lists in its answer the cases it does not cover.
 - `bn_il_search` builds the IL of each function it searches unless `generate=false`. Its time budget is checked
@@ -580,7 +580,7 @@ when `BN_MCP_TEST_BASELINE` points at a checkout of upstream v1.1.0 (outside thi
 git clone --depth 1 --branch v1.1.0 https://github.com/fosdickio/binary_ninja_mcp <dir>
 ```
 
-The workflow `.github/workflows/tests.yml` runs pyflakes and the suite on Windows, macOS and Linux with Python
+The workflow `.github/workflows/tests.yml` runs pyflakes and the suite on Windows and Linux with Python
 3.10 to 3.14 for every push and pull request, with such a checkout as the baseline (the workflow stops if the tag
 no longer names commit `d8a2709df69ff475d6be6366c2eec733663b008b`); its results are on the repository's Actions
 page. The local result (Windows only) is in [tests/README.md](tests/README.md#result), which also describes each

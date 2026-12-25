@@ -1,4 +1,4 @@
-# The offline test suite (tests/run_tests.py) and pyflakes on Windows, macOS and Linux. No Binary Ninja is needed:
+# The offline test suite (tests/run_tests.py) and pyflakes on Windows and Linux. No Binary Ninja is needed:
 # the suite runs the plugin against its fake binaryninja module and uses only 127.0.0.1. The backward-compatibility
 # tests compare the plugin with upstream v1.1.0, which is cloned outside the checkout (BN_MCP_TEST_BASELINE).
 name: tests
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest]
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30

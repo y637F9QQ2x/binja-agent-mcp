@@ -45,8 +45,8 @@ Run on 2026-11-29 on Windows 11 with Python 3.14.6, mcp 1.27.2, requests 2.34.2,
 
 Two tests are skipped in every configuration here: `VenvRerun` re-runs the bridge tests under `<plugin>/.venv` and
 runs only when the current Python cannot import `mcp`, and `test_two_real_files_that_differ_only_by_case` needs a
-case-sensitive file system. macOS and Linux were not run locally; the CI workflow (`.github/workflows/tests.yml`)
-runs them.
+case-sensitive file system. Linux was not run locally; the CI workflow (`.github/workflows/tests.yml`)
+runs it.
 
 ## How it works
 
